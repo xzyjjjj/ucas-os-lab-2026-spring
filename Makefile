@@ -19,7 +19,7 @@ DIR_QEMU	= $(DIR_OSLAB)/qemu
 CROSS_PREFIX	= riscv64-unknown-linux-gnu-
 CC				= $(CROSS_PREFIX)gcc
 GDB				= $(CROSS_PREFIX)gdb
-QEMU			= $(DIR_QEMU)/riscv64-softmmu/qemu-system-riscv64
+QEMU			= /usr/bin/qemu-system-riscv64
 
 # -----------------------------------------------------------------------
 # Build/Debug Flags and Variables
@@ -35,7 +35,7 @@ QEMU_DEBUG_OPT	= -s -S
 # UCAS-OS Entrypoints and Variables
 # -----------------------------------------------------------------------
 
-USER_ENTRYPOINT			= 0x50000000
+USER_ENTRYPOINT			= 0x80000000
 
 # -----------------------------------------------------------------------
 # UCAS-OS User Source Files
