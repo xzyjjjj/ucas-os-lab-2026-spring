@@ -17,8 +17,11 @@ main:
 	fence
 
 	// TODO: [p1-task1] call BIOS to print string "It's bootblock!"
-
-
+	la   a0, msg              # a0 = 字符串地址
+	li   a7, BIOS_PUTSTR      # a7 = BIOS函数号
+	li   t0, bios_func_entry  # t0 = BIOS入口
+    jalr ra, t0, 0            # 调用BIOS
+	
 	// TODO: [p1-task2] call BIOS to read kernel in SD card
 
 
@@ -35,7 +38,7 @@ stop:
 	j stop
 	nop
 
-.data
+.section .text
 
-msg: .string "It's a bootloader...\n\r"
+msg: .string "It's Huichunyu's bootloader...\n\r"
 
