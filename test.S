@@ -34,7 +34,7 @@ check_loop:
     mul t2, t1, t1
     bgt t2, a0, prime       # divisor^2 > n
 
-    rem t3, a0, t1
+    rem t3, a0, t1          # t3 = a0 % t1
     beqz t3, not_prime      # 能整除
 
     addi t1, t1, 1
