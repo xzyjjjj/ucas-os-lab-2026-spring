@@ -57,6 +57,9 @@ DIR_ARCH        = ./arch/riscv
 DIR_BUILD       = ./build
 DIR_INIT        = ./init
 DIR_KERNEL      = ./kernel
+DIR_LIBS        = ./libs
+DIR_TINYLIBC    = ./tiny_libc
+DIR_TEST        = ./test
 DIR_TEST_PROJ   = $(DIR_TEST)/test_project$(PROJECT_IDX)
 
 BOOTLOADER_ENTRYPOINT   = 0x50200000
@@ -85,6 +88,7 @@ ELF_IMAGE   = $(DIR_BUILD)/image
 # -----------------------------------------------------------------------
 
 SRC_CRT0    = $(wildcard $(DIR_ARCH)/crt0/*.S)
+OBJ_CRT0    = $(DIR_BUILD)/crt0.o
 
 SRC_USER    = $(wildcard $(DIR_TEST_PROJ)/*.c)
 ELF_USER    = $(patsubst %.c, %, $(foreach file, $(SRC_USER), $(DIR_BUILD)/$(notdir $(file))))

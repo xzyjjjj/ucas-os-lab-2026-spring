@@ -19,7 +19,10 @@
 
 /* TODO: [p1-task4] design your own task_info_t */
 typedef struct {
-
+	char taskname[32]; 
+	uint64_t taskid;  
+	uint64_t offset_bytes;
+	uint64_t size_bytes;	
 } task_info_t;
 
 #define TASK_MAXNUM 16
@@ -36,13 +39,11 @@ static void create_image(int nfiles, char *files[]);
 static void error(char *fmt, ...);
 static void read_ehdr(Elf64_Ehdr *ehdr, FILE *fp);
 static void read_phdr(Elf64_Phdr *phdr, FILE *fp, int ph, Elf64_Ehdr ehdr);
-static uint64_t get_entrypoint(Elf64_Ehdr ehdr);
 static uint32_t get_filesz(Elf64_Phdr phdr);
-static uint32_t get_memsz(Elf64_Phdr phdr);
 static void write_segment(Elf64_Phdr phdr, FILE *fp, FILE *img, int *phyaddr);
 static void write_padding(FILE *img, int *phyaddr, int new_phyaddr);
 static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
-                           short tasknum, FILE *img);
+                           short tasknum, FILE *img, int *phyaddr);
 
 int main(int argc, char **argv)
 {
@@ -92,8 +93,10 @@ static void create_image(int nfiles, char *files[])
 
     /* for each input file */
     for (int fidx = 0; fidx < nfiles; ++fidx) {
+        int file_start_addr = phyaddr;
 
-        int taskidx = fidx - 2;
+        int task_idx = fidx - 2;
+
 
         /* open input file */
         fp = fopen(*files, "r");
@@ -102,6 +105,18 @@ static void create_image(int nfiles, char *files[])
         /* read ELF header */
         read_ehdr(&ehdr, fp);
         printf("0x%04lx: %s\n", ehdr.e_entry, *files);
+
+        // set task info
+        if (task_idx >= 0) {
+            int len = strlen(*files);
+            if (len > (int)sizeof(taskinfo[task_idx].taskname) - 1) {
+                len = (int)sizeof(taskinfo[task_idx].taskname) - 1;
+            }
+            memcpy((uint8_t *)taskinfo[task_idx].taskname, (const uint8_t *)*files, (uint32_t)len);
+            taskinfo[task_idx].taskname[len] = '\0';
+            taskinfo[task_idx].taskid = task_idx;
+            taskinfo[task_idx].offset_bytes = phyaddr;
+        }
 
         /* for each program header */
         for (int ph = 0; ph < ehdr.e_phnum; ph++) {
@@ -112,7 +127,7 @@ static void create_image(int nfiles, char *files[])
             if (phdr.p_type != PT_LOAD) continue;
 
             /* write segment to the image */
-            write_segment(phdr, fp, img, &phyaddr);
+            write_segment(phdr, fp, img, &phyaddr); //这里造成 phyaddr 的增长
 
             /* update nbytes_kernel */
             if (strcmp(*files, "main") == 0) {
@@ -127,6 +142,10 @@ static void create_image(int nfiles, char *files[])
          *  occupies the same number of sectors
          * 2. [p1-task4] only padding bootblock is allowed!
          */
+        if(task_idx >= 0) {
+            taskinfo[task_idx].size_bytes = phyaddr - file_start_addr;
+        }
+
         if (strcmp(*files, "bootblock") == 0) {
             write_padding(img, &phyaddr, SECTOR_SIZE);
         }
@@ -134,7 +153,7 @@ static void create_image(int nfiles, char *files[])
         fclose(fp);
         files++;
     }
-    write_img_info(nbytes_kernel, taskinfo, tasknum, img);
+    write_img_info(nbytes_kernel, taskinfo, tasknum, img, &phyaddr); 
 
     fclose(img);
 }
@@ -167,19 +186,9 @@ static void read_phdr(Elf64_Phdr * phdr, FILE * fp, int ph,
     }
 }
 
-static uint64_t get_entrypoint(Elf64_Ehdr ehdr)
-{
-    return ehdr.e_entry;
-}
-
 static uint32_t get_filesz(Elf64_Phdr phdr)
 {
     return phdr.p_filesz;
-}
-
-static uint32_t get_memsz(Elf64_Phdr phdr)
-{
-    return phdr.p_memsz;
 }
 
 static void write_segment(Elf64_Phdr phdr, FILE *fp, FILE *img, int *phyaddr)
@@ -211,10 +220,40 @@ static void write_padding(FILE *img, int *phyaddr, int new_phyaddr)
 }
 
 static void write_img_info(int nbytes_kernel, task_info_t *taskinfo,
-                           short tasknum, FILE * img)
+                           short tasknum, FILE * img, int *phyaddr)
 {
     // TODO: [p1-task3] & [p1-task4] write image info to some certain places
     // NOTE: os size, infomation about app-info sector(s) ...
+    unsigned int app_info_off = (unsigned int)(*phyaddr);
+    unsigned int app_info_size = (unsigned int)(sizeof(task_info_t) * tasknum);
+    unsigned short task_num_u16 = (unsigned short)tasknum;
+    unsigned short kernel_sectors = (unsigned short)NBYTES2SEC(nbytes_kernel);
+    unsigned char boot_sig[2] = { BOOT_LOADER_SIG_1, BOOT_LOADER_SIG_2 };
+
+    // write app-info table at image tail first
+    fseek(img, app_info_off, SEEK_SET);
+    if (tasknum > 0) {
+        fwrite(taskinfo, sizeof(task_info_t), tasknum, img);
+    }
+
+    // bootblock tail metadata:
+    // [0x1f2] app_info_off(4), [0x1f6] app_info_size(4),
+    // [0x1fa] tasknum(2), [0x1fc] kernel_sectors(2), [0x1fe] 0x55AA(2)
+    fseek(img, SECTOR_SIZE - 14, SEEK_SET);
+    fwrite(&app_info_off, sizeof(app_info_off), 1, img);
+    fwrite(&app_info_size, sizeof(app_info_size), 1, img);
+    fwrite(&task_num_u16, sizeof(task_num_u16), 1, img);
+    fwrite(&kernel_sectors, sizeof(kernel_sectors), 1, img);
+    fwrite(boot_sig, sizeof(boot_sig), 1, img);
+
+    *phyaddr += (int)app_info_size;
+
+    if (options.extended == 1) {
+        printf("kernel_sectors: %u\n", kernel_sectors);
+        printf("tasknum: %u\n", task_num_u16);
+        printf("app_info_off: 0x%x, app_info_size: %u\n",
+               app_info_off, app_info_size);
+    }
 }
 
 /* print an error message and exit */

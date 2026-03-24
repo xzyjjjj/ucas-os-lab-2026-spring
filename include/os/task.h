@@ -12,9 +12,14 @@
 #define NBYTES2SEC(nbytes) (((nbytes) / SECTOR_SIZE) + ((nbytes) % SECTOR_SIZE != 0))
 
 /* TODO: [p1-task4] implement your own task_info_t! */
-typedef struct {
 
+typedef struct {
+    char taskname[32];
+    uint64_t taskid;
+    uint64_t offset_bytes; //offset in image
+    uint64_t size_bytes;
 } task_info_t;
+
 
 extern task_info_t tasks[TASK_MAXNUM];
 
