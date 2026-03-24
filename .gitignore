@@ -1,0 +1,28 @@
+# Build outputs
+/build/
+
+# Generated images/binaries
+/image
+*.bin
+*.elf
+*.img
+
+# Objects and static libraries
+*.o
+*.a
+
+# Dependency / map / dump files
+*.d
+*.map
+*.lst
+
+# Logs and temporary files
+*.log
+*.tmp
+*.swp
+*.swo
+*~
+
+# macOS / Windows metadata
+.DS_Store
+Thumbs.db
