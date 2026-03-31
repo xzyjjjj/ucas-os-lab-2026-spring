@@ -1,28 +1,32 @@
-# Build outputs
+# Build output directory
 /build/
 
-# Generated images/binaries
+# Generated disk and binary images
 /image
+*.img
 *.bin
 *.elf
-*.img
 
-# Objects and static libraries
+# Object files and static libraries
 *.o
 *.a
 
-# Dependency / map / dump files
+# Linker / dependency / listing artifacts
 *.d
 *.map
 *.lst
 
-# Logs and temporary files
+# Disassembly/debug dumps
+*.dump
+*.sym
+
+# Logs and temporary editor files
 *.log
 *.tmp
 *.swp
 *.swo
 *~
 
-# macOS / Windows metadata
+# OS metadata
 .DS_Store
 Thumbs.db
