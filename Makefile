@@ -9,7 +9,7 @@ PROJECT_IDX	= 1
 # -----------------------------------------------------------------------
 
 SHELL       = /bin/sh
-DISK        = /dev/sdb
+DISK        = /dev/disk4
 TTYUSB1     = /dev/ttyUSB1
 DIR_OSLAB   = $(HOME)/OSLab-RISC-V
 DIR_QEMU    = $(DIR_OSLAB)/qemu
@@ -113,8 +113,9 @@ clean:
 	rm -rf $(DIR_BUILD)
 
 floppy:
-	sudo fdisk -l $(DISK)
-	sudo dd if=$(DIR_BUILD)/image of=$(DISK)3 conv=notrunc
+	diskutil unmountDisk $(DISK)
+	sudo dd if=$(DIR_BUILD)/image of=/dev/r$(notdir $(DISK)) bs=1m
+	diskutil eject $(DISK)
 
 asm: $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER)
 	for elffile in $^; do $(OBJDUMP) -d $$elffile > $(notdir $$elffile).txt; done
