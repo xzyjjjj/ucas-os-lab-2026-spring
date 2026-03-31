@@ -30,3 +30,8 @@
 # OS metadata
 .DS_Store
 Thumbs.db
+.vscode/
+build/
+compile_commands.json
+.clangd/
+.gdbinit
