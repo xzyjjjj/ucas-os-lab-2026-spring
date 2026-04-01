@@ -10,7 +10,7 @@ PROJECT_IDX	= 1
 
 SHELL       = /bin/sh
 DISK        = /dev/disk4
-TTYUSB1     = /dev/ttyUSB1
+TTYUSB1     = /dev/cu.usbserial-1234_tul1
 DIR_OSLAB   = $(HOME)/OSLab-RISC-V
 DIR_QEMU    = $(DIR_OSLAB)/qemu
 DIR_UBOOT   = $(DIR_OSLAB)/u-boot
@@ -114,7 +114,7 @@ clean:
 
 floppy:
 	diskutil unmountDisk $(DISK)
-	sudo dd if=$(DIR_BUILD)/image of=/dev/r$(notdir $(DISK)) bs=1m
+	sudo dd if=$(DIR_BUILD)/image of=$(DISK) bs=1m
 	diskutil eject $(DISK)
 
 asm: $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER)
