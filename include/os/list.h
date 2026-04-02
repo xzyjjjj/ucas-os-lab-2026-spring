@@ -51,6 +51,7 @@ typedef list_node_t list_head;
 #define LIST_HEAD(name) struct list_node name = {&(name), &(name)}
 
 /* TODO: [p2-task1] implement your own list API */
+// 第二个在语境中实际上是 ready_queue
 static inline void list_add(list_node_t* cur, list_node_t* prev) {
     cur->prev = prev;
     cur->next = prev->next;
@@ -67,5 +68,4 @@ static inline void list_del(list_node_t* cur) {
         cur->next = cur->prev = NULL;
     }
 }
-
 #endif

@@ -36,7 +36,7 @@ extern void ret_from_exception();
 task_info_t tasks[TASK_MAXNUM];
 
 
-static int read_task_id(void)
+static int __attribute__((unused)) read_task_id(void)
 {
     int ch;
 
@@ -52,7 +52,7 @@ static int read_task_id(void)
     }
 }
 
-static void read_task_name(char *taskname, int max_len)
+static void __attribute__((unused)) read_task_name(char *taskname, int max_len)
 {
     int ch;
     int idx = 0;
@@ -146,7 +146,7 @@ static void init_task_info(void)
     if (read_sectors > APP_INFO_TMP_SECTORS) {
         return;
     }
-    if (bios_sd_read((unsigned)app_info_buf, read_sectors, sector_id) != 0) {
+    if (bios_sd_read((ptr_t)app_info_buf, read_sectors, sector_id) != 0) {
         return;
     }
 
@@ -174,15 +174,37 @@ static void init_pcb_stack(
     switchto_context_t *pt_switchto =
         (switchto_context_t *)((ptr_t)pt_regs - sizeof(switchto_context_t));
 
+    for(int i = 0; i < 14; i++) {
+        pt_switchto->regs[i] = 0;
+    }
+    pcb->kernel_sp = (reg_t)pt_switchto;
+    // pt_switchto->regs[0] = (reg_t)ret_from_exception;
+    pt_switchto->regs[0] = (reg_t)entry_point;
+    pt_switchto->regs[1] = (reg_t)user_stack;
+
 }
 
 static void init_pcb(void)
 {
     /* TODO: [p2-task1] load needed tasks and init their corresponding PCB */
-
+    int task_num = *(volatile uint16_t *)APP_INFO_NUM_MEM_LOC;
+    for(int i = 0; i < task_num; i++) {
+        pcb[i].kernel_sp   = allocKernelPage(1) + PAGE_SIZE;
+        pcb[i].user_sp     = allocUserPage(1)   + PAGE_SIZE;
+        pcb[i].pid         = process_id++;
+        pcb[i].status      = TASK_READY;
+        pcb[i].cursor_x    = 0;
+        pcb[i].cursor_y    = 0;
+        pcb[i].wakeup_time = 0;
+        
+        uint64_t entry_addr = load_task_img(tasks[i].taskname);
+        init_pcb_stack(pcb[i].kernel_sp,pcb[i].user_sp,entry_addr,pcb+i);
+        list_add(&(pcb[i].list), &ready_queue);
+    }
 
     /* TODO: [p2-task1] remember to initialize 'current_running' */
-
+    current_running = &pid0_pcb;
+    current_running->status = TASK_RUNNING;
 }
 
 static void init_syscall(void)
@@ -203,6 +225,7 @@ int main(void)
     char output_str[] = "bss check: _ version: _\n\r";
     char output_val[2] = {0};
     int i, output_val_pos = 0;
+    int check = bss_check();
 
     output_val[0] = check ? 't' : 'f';
     output_val[1] = version + '0';

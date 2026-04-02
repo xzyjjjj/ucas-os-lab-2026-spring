@@ -21,21 +21,53 @@ LIST_HEAD(sleep_queue);
 /* global process id */
 pid_t process_id = 1;
 
+static pcb_t *get_pcb_from_list(list_node_t *node);
+
 void do_scheduler(void)
 {
+    // 考虑用循环链表实现一个 FIFO，有一个哨兵始终指向循环链表表头
+    // FI：每次都往表头后面加
+    // FO：每次都从表头前面（实际上是队尾）取
     // TODO: [p2-task3] Check sleep queue to wake up PCBs
-
+    // check_sleeping();
     /************************************************************/
     /* Do not touch this comment. Reserved for future projects. */
     /************************************************************/
 
     // TODO: [p2-task1] Modify the current_running pointer.
+    pcb_t* cur_pcb = current_running;    
 
+    // 如果没有就绪队列
+    if(&ready_queue==ready_queue.prev){
+       return ; 
+    }
 
+    pcb_t* ready_pcb = get_pcb_from_list(ready_queue.prev);
+    ready_pcb->status = TASK_RUNNING;
+    list_del(&ready_pcb->list);
+
+    if(cur_pcb->pid != 0 && cur_pcb->status == TASK_RUNNING) {
+        cur_pcb->status = TASK_READY;
+        list_add(&cur_pcb->list, &ready_queue);
+    }
+    
+    
     // TODO: [p2-task1] switch_to current_running
+    current_running = ready_pcb;
+    switch_to(cur_pcb, ready_pcb);
+    screen_move_cursor(current_running->cursor_x, current_running->cursor_y);
+
 
 }
 
+// static pcb_t *get_pcb_from_list(list_node_t *ready_queue)
+// {
+//     return (pcb_t *)((char *)ready_queue - 16);
+// }
+static pcb_t *get_pcb_from_list(list_node_t *node)
+{
+    return (pcb_t *)((char *)node - sizeof(reg_t) * 2);
+}
 void do_sleep(uint32_t sleep_time)
 {
     // TODO: [p2-task3] sleep(seconds)

@@ -55,7 +55,7 @@ uint64_t load_task_img(char * taskname)
     }
 
     // 从 SD 卡读到task_load_buf
-    if (sd_read((unsigned)task_load_buf, read_sectors, sector_id) != 0) {
+    if (sd_read((ptr_t)task_load_buf, read_sectors, sector_id) != 0) {
         return 0;
     }
 

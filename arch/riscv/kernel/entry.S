@@ -24,7 +24,7 @@
   /* HINT: Pay attention to sp again! */
 .endm
 
-ENTRY(enable_preempt)
+ENTRY(enable_preempt) 
   not t0, x0
   csrs CSR_SIE, t0
   jr ra
@@ -55,8 +55,42 @@ ENTRY(switch_to)
   /* TODO: [p2-task1] save all callee save registers on kernel stack,
    * see the definition of `struct switchto_context` in sched.h*/
 
+  addi t0,a0,0
+  ld t0,             0(t0)
+  sd ra,  SWITCH_TO_RA(t0)
+  sd sp,  SWITCH_TO_SP(t0)
+  sd s0,  SWITCH_TO_S0(t0)
+  sd s1,  SWITCH_TO_S1(t0)
+  sd s2,  SWITCH_TO_S2(t0)
+  sd s3,  SWITCH_TO_S3(t0)
+  sd s4,  SWITCH_TO_S4(t0)
+  sd s5,  SWITCH_TO_S5(t0)
+  sd s6,  SWITCH_TO_S6(t0)
+  sd s7,  SWITCH_TO_S7(t0)
+  sd s8,  SWITCH_TO_S8(t0)
+  sd s9,  SWITCH_TO_S9(t0)
+  sd s10, SWITCH_TO_S10(t0)
+  sd s11, SWITCH_TO_S11(t0) 
+
   /* TODO: [p2-task1] restore all callee save registers from kernel stack,
    * see the definition of `struct switchto_context` in sched.h*/
+
+  addi t0, a1,0
+  ld t0,             0(t0)
+  ld ra,  SWITCH_TO_RA(t0)
+  ld sp,  SWITCH_TO_SP(t0)
+  ld s0,  SWITCH_TO_S0(t0)
+  ld s1,  SWITCH_TO_S1(t0)
+  ld s2,  SWITCH_TO_S2(t0)
+  ld s3,  SWITCH_TO_S3(t0)
+  ld s4,  SWITCH_TO_S4(t0)
+  ld s5,  SWITCH_TO_S5(t0)
+  ld s6,  SWITCH_TO_S6(t0)
+  ld s7,  SWITCH_TO_S7(t0)
+  ld s8,  SWITCH_TO_S8(t0)
+  ld s9,  SWITCH_TO_S9(t0)
+  ld s10, SWITCH_TO_S10(t0)
+  ld s11, SWITCH_TO_S11(t0)
 
   addi sp, sp, SWITCH_TO_SIZE
   jr ra
