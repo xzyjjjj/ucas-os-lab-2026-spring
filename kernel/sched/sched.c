@@ -80,9 +80,18 @@ void do_sleep(uint32_t sleep_time)
 void do_block(list_node_t *pcb_node, list_head *queue)
 {
     // TODO: [p2-task2] block the pcb task into the block queue
+    pcb_t* blocked_pcb = get_pcb_from_list(pcb_node);
+    list_del(&blocked_pcb->list);
+    blocked_pcb->status = TASK_BLOCKED;
+    list_add(&blocked_pcb->list, queue);
+    do_scheduler();
 }
 
 void do_unblock(list_node_t *pcb_node)
 {
     // TODO: [p2-task2] unblock the `pcb` from the block queue
+    pcb_t* unblocked_pcb = get_pcb_from_list(pcb_node);
+    list_del(&unblocked_pcb->list);
+    unblocked_pcb->status = TASK_READY;
+    list_add(&unblocked_pcb->list, &ready_queue);
 }
