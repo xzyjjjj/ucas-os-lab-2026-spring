@@ -87,6 +87,11 @@ typedef struct pcb
 
 } pcb_t;
 
+static inline pcb_t *get_pcb_from_list(list_node_t *node)
+{
+    return (pcb_t *)((char *)node - sizeof(reg_t) * 2);
+}
+
 /* ready queue to run */
 extern list_head ready_queue;
 
@@ -104,6 +109,7 @@ extern const ptr_t pid0_stack;
 extern void switch_to(pcb_t *prev, pcb_t *next);
 void do_scheduler(void);
 void do_sleep(uint32_t);
+long do_set_sche_workload(int workload);
 
 void do_block(list_node_t *, list_head *queue);
 void do_unblock(list_node_t *);

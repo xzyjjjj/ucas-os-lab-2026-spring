@@ -10,6 +10,7 @@ void sys_move_cursor(int x, int y);
 void sys_reflush(void);
 long sys_get_timebase(void);
 long sys_get_tick(void);
+void sys_set_sche_workload(int workload);
 int sys_mutex_init(int key);
 void sys_mutex_acquire(int mutex_idx);
 void sys_mutex_release(int mutex_idx);

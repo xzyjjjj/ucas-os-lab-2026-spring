@@ -163,10 +163,21 @@ static void init_pcb_stack(
       * NOTE: To run the task in user mode, you should set corresponding bits
       *     of sstatus(SPP, SPIE, etc.).
       */
+
+     /* “switch_to -> ret_from_exception -> RESTORE_CONTEXT -> sret” */
+
     regs_context_t *pt_regs =
         (regs_context_t *)(kernel_stack - sizeof(regs_context_t));
 
-
+    for (int i = 0; i < 32; i++) {
+        pt_regs->regs[i] = 0;
+    }
+    
+    pt_regs->sstatus = SR_SPIE;            // ppt 里强调 SPIE 置 1 // 0x00000020
+    pt_regs->sepc    = (reg_t)entry_point; // pc
+    pt_regs->regs[1] = (reg_t)entry_point; // ra
+    pt_regs->regs[2] = user_stack;         // sp
+    pt_regs->regs[4] = (reg_t)pcb;         // tp
     /* TODO: [p2-task1] set sp to simulate just returning from switch_to
      * NOTE: you should prepare a stack, and push some values to
      * simulate a callee-saved context.
@@ -178,9 +189,10 @@ static void init_pcb_stack(
         pt_switchto->regs[i] = 0;
     }
     pcb->kernel_sp = (reg_t)pt_switchto;
-    // pt_switchto->regs[0] = (reg_t)ret_from_exception;
-    pt_switchto->regs[0] = (reg_t)entry_point;
-    pt_switchto->regs[1] = (reg_t)user_stack;
+    pt_switchto->regs[0] = (reg_t)ret_from_exception;
+    // pt_switchto->regs[0] = (reg_t)entry_point;
+    // pt_switchto->regs[1] = (reg_t)user_stack;
+    pt_switchto->regs[1] = (reg_t) pcb->kernel_sp;
 
 }
 
@@ -210,6 +222,17 @@ static void init_pcb(void)
 static void init_syscall(void)
 {
     // TODO: [p2-task3] initialize system call table.
+    syscall[SYSCALL_SLEEP]             = (long (*)())do_sleep;
+    syscall[SYSCALL_YIELD]             = (long (*)())do_scheduler;
+    syscall[SYSCALL_WRITE]             = (long (*)())screen_write;
+    syscall[SYSCALL_CURSOR]            = (long (*)())screen_move_cursor;
+    syscall[SYSCALL_REFLUSH]           = (long (*)())screen_reflush;
+    syscall[SYSCALL_GET_TIMEBASE]      = (long (*)())get_time_base;
+    syscall[SYSCALL_GET_TICK]          = (long (*)())get_ticks;
+    syscall[SYSCALL_LOCK_INIT]         = (long (*)())do_mutex_lock_init;
+    syscall[SYSCALL_LOCK_ACQ]          = (long (*)())do_mutex_lock_acquire;
+    syscall[SYSCALL_LOCK_RELEASE]      = (long (*)())do_mutex_lock_release;
+    syscall[SYSCALL_SET_SCHE_WORKLOAD] = (long (*)())do_set_sche_workload;  
 }
 /************************************************************/
 

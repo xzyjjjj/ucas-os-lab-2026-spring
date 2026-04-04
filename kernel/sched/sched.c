@@ -21,15 +21,13 @@ LIST_HEAD(sleep_queue);
 /* global process id */
 pid_t process_id = 1;
 
-static pcb_t *get_pcb_from_list(list_node_t *node);
-
 void do_scheduler(void)
 {
     // 考虑用循环链表实现一个 FIFO，有一个哨兵始终指向循环链表表头
     // FI：每次都往表头后面加
     // FO：每次都从表头前面（实际上是队尾）取
     // TODO: [p2-task3] Check sleep queue to wake up PCBs
-    // check_sleeping();
+    check_sleeping();
     /************************************************************/
     /* Do not touch this comment. Reserved for future projects. */
     /************************************************************/
@@ -60,14 +58,6 @@ void do_scheduler(void)
 
 }
 
-// static pcb_t *get_pcb_from_list(list_node_t *ready_queue)
-// {
-//     return (pcb_t *)((char *)ready_queue - 16);
-// }
-static pcb_t *get_pcb_from_list(list_node_t *node)
-{
-    return (pcb_t *)((char *)node - sizeof(reg_t) * 2);
-}
 void do_sleep(uint32_t sleep_time)
 {
     // TODO: [p2-task3] sleep(seconds)
@@ -75,6 +65,21 @@ void do_sleep(uint32_t sleep_time)
     // 1. block the current_running
     // 2. set the wake up time for the blocked task
     // 3. reschedule because the current_running is blocked.
+    pcb_t *cur_pcb = current_running;
+    list_del(&cur_pcb->list);
+    cur_pcb->status = TASK_BLOCKED;
+    list_add(&cur_pcb->list, &sleep_queue);
+
+    // get_tick(): 当前 tick 的时间戳；time_base: 一秒对应多少 tick
+    cur_pcb->wakeup_time = get_ticks() + sleep_time * time_base;
+
+    do_scheduler();
+}
+
+long do_set_sche_workload(int workload)
+{
+    (void)workload;
+    return 0;
 }
 
 void do_block(list_node_t *pcb_node, list_head *queue)

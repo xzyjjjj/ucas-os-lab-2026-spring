@@ -7,6 +7,8 @@
 #include <assert.h>
 #include <screen.h>
 
+#define SCAUSE_IRQ_FLAG   (1UL << 63)
+
 handler_t irq_table[IRQC_COUNT];
 handler_t exc_table[EXCC_COUNT];
 
@@ -14,12 +16,24 @@ void interrupt_helper(regs_context_t *regs, uint64_t stval, uint64_t scause)
 {
     // TODO: [p2-task3] & [p2-task4] interrupt handler.
     // call corresponding handler by the value of `scause`
+    uint64_t scause_interrupt = scause & SCAUSE_IRQ_FLAG;
+    uint64_t scause_exception_code = scause & ~SCAUSE_IRQ_FLAG;
+    
+    // RISC-V 里 scause 最高位 bit 63 = 1：这是中断；最高位 bit 63 = 0：这是异常
+    if(scause_interrupt){
+        irq_table[scause_exception_code](regs, stval, scause);
+    }else{
+        exc_table[scause_exception_code](regs, stval, scause);
+    } 
 }
 
 void handle_irq_timer(regs_context_t *regs, uint64_t stval, uint64_t scause)
 {
     // TODO: [p2-task4] clock interrupt handler.
     // Note: use bios_set_timer to reset the timer and remember to reschedule
+    check_sleeping();
+    bios_set_timer(get_ticks() + TIMER_INTERVAL);
+    do_scheduler();
 }
 
 void init_exception()
@@ -27,10 +41,30 @@ void init_exception()
     /* TODO: [p2-task3] initialize exc_table */
     /* NOTE: handle_syscall, handle_other, etc.*/
 
+    exc_table[EXCC_INST_MISALIGNED ] = handle_other;
+    exc_table[EXCC_INST_ACCESS     ] = handle_other;
+    exc_table[EXCC_BREAKPOINT      ] = handle_other;
+    exc_table[EXCC_LOAD_ACCESS     ] = handle_other;
+    exc_table[EXCC_STORE_ACCESS    ] = handle_other;
+    exc_table[EXCC_SYSCALL         ] = handle_syscall;
+    exc_table[EXCC_INST_PAGE_FAULT ] = handle_other;
+    exc_table[EXCC_LOAD_PAGE_FAULT ] = handle_other;
+    exc_table[EXCC_STORE_PAGE_FAULT] = handle_other;
+
     /* TODO: [p2-task4] initialize irq_table */
     /* NOTE: handle_int, handle_other, etc.*/
+    irq_table[IRQC_U_SOFT]  = handle_other;
+    irq_table[IRQC_S_SOFT]  = handle_other;
+    irq_table[IRQC_M_SOFT]  = handle_other;
+    irq_table[IRQC_U_TIMER] = handle_other;
+    irq_table[IRQC_S_TIMER] = handle_irq_timer;
+    irq_table[IRQC_M_TIMER] = handle_other;
+    irq_table[IRQC_U_EXT]   = handle_other;
+    irq_table[IRQC_S_EXT]   = handle_other;
+    irq_table[IRQC_M_EXT]   = handle_other;
 
     /* TODO: [p2-task3] set up the entrypoint of exceptions */
+    setup_exception(); // 调用汇编代码写 STVEC
 }
 
 void handle_other(regs_context_t *regs, uint64_t stval, uint64_t scause)
