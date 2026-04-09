@@ -209,7 +209,7 @@ static void init_pcb(void)
         pcb[i].cursor_y    = 0;
         pcb[i].wakeup_time = 0;
         pcb[i].workload    = 0;
-        pcb[i].task_id     = 0;
+        pcb[i].stage_id    = 0;
         pcb[i].use_workload_sched = strncmp(tasks[i].taskname, "fly", 3) == 0;
         pcb[i].slice_cnt   = 0;
         

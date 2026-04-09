@@ -50,8 +50,8 @@ static int is_sched_task_better(pcb_t *task, pcb_t *best)
     if (best == NULL) {
         return 1;
     }
-    if (task->task_id != best->task_id) {
-        return task->task_id < best->task_id;
+    if (task->stage_id != best->stage_id) {
+        return task->stage_id < best->stage_id;
     }
     
     // 比较
@@ -170,7 +170,7 @@ void do_sleep(uint32_t sleep_time)
 long do_set_sche_workload(int workload)
 {
     if (current_running->use_workload_sched && workload > current_running->workload) {
-        current_running->task_id += 1;
+        current_running->stage_id += 1;
         current_running->slice_cnt = 0;
     }
     current_running->workload = workload;

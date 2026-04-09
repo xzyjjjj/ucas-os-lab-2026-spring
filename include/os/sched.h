@@ -86,7 +86,7 @@ typedef struct pcb
     uint64_t wakeup_time;
 
     int workload;
-    int task_id;
+    int stage_id;
     int use_workload_sched;
     uint64_t slice_cnt;
 
