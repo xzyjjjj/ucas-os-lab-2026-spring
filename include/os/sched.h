@@ -85,6 +85,11 @@ typedef struct pcb
     /* time(seconds) to wake up sleeping PCB */
     uint64_t wakeup_time;
 
+    int workload;
+    int task_id;
+    int use_workload_sched;
+    uint64_t slice_cnt;
+
 } pcb_t;
 
 static inline pcb_t *get_pcb_from_list(list_node_t *node)

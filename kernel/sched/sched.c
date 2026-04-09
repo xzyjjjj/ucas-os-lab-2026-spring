@@ -3,9 +3,15 @@
 #include <os/sched.h>
 #include <os/time.h>
 #include <os/mm.h>
+#include <os/kernel.h>
 #include <screen.h>
 #include <printk.h>
 #include <assert.h>
+
+#define BASE_SLICE (TIMER_INTERVAL)
+#define MIN_SLICE  (TIMER_INTERVAL)
+#define MAX_SLICE  (TIMER_INTERVAL)
+
 
 pcb_t pcb[NUM_MAX_TASK];
 const ptr_t pid0_stack = INIT_KERNEL_STACK + PAGE_SIZE;
@@ -21,6 +27,66 @@ LIST_HEAD(sleep_queue);
 /* global process id */
 pid_t process_id = 1;
 
+static uint64_t clamp(int64_t x, uint64_t lo, uint64_t hi)
+{
+    if (x < (int64_t)lo) return lo;
+    if (x > (int64_t)hi) return hi;
+    return (uint64_t)x;
+}
+
+static uint64_t calc_time_slice(int workload, int64_t workload_total, int task_count)
+{
+    (void)workload;
+    (void)workload_total;
+    (void)task_count;
+    return clamp((int64_t)BASE_SLICE, MIN_SLICE, MAX_SLICE);
+}
+
+static int is_sched_task_better(pcb_t *task, pcb_t *best)
+{
+    uint64_t lhs;
+    uint64_t rhs;
+
+    if (best == NULL) {
+        return 1;
+    }
+    if (task->task_id != best->task_id) {
+        return task->task_id < best->task_id;
+    }
+    
+    // 比较
+    // task->slice_cnt / (task->workload + 1)
+    // best->slice_cnt / (best->workload + 1)
+    lhs = task->slice_cnt * (uint64_t)(best->workload + 1);
+    rhs = best->slice_cnt * (uint64_t)(task->workload + 1);
+    if (lhs != rhs) {
+        return lhs < rhs;
+    }
+
+    return task->pid < best->pid;
+}
+
+static pcb_t *pick_fly_task(pcb_t *cur_pcb)
+{
+    pcb_t *best = NULL;
+
+    if (cur_pcb->pid != 0 && cur_pcb->status == TASK_RUNNING && cur_pcb->use_workload_sched) {
+        best = cur_pcb;
+    }
+
+    for (list_node_t *p = ready_queue.next; p != &ready_queue; p = p->next) {
+        pcb_t *task = get_pcb_from_list(p);
+        if (!task->use_workload_sched) {
+            continue;
+        }
+        if (is_sched_task_better(task, best)) {
+            best = task;
+        }
+    }
+
+    return best;
+}
+
 void do_scheduler(void)
 {
     // 考虑用循环链表实现一个 FIFO，有一个哨兵始终指向循环链表表头
@@ -35,24 +101,49 @@ void do_scheduler(void)
     // TODO: [p2-task1] Modify the current_running pointer.
     pcb_t* cur_pcb = current_running;    
 
-    // 如果没有就绪队列
-    if(&ready_queue==ready_queue.prev){
-       return ; 
+    pcb_t *next_pcb = pick_fly_task(cur_pcb);
+
+    if (next_pcb != NULL) {
+        next_pcb->slice_cnt += 1;
+        if (next_pcb == cur_pcb) {
+            bios_set_timer(get_ticks() + calc_time_slice(cur_pcb->workload, 0, 0));
+            return;
+        }
+
+        next_pcb->status = TASK_RUNNING;
+        list_del(&next_pcb->list);
+
+        if(cur_pcb->pid != 0 && cur_pcb->status == TASK_RUNNING) {
+            cur_pcb->status = TASK_READY;
+            list_add(&cur_pcb->list, &ready_queue);
+        }
+
+        current_running = next_pcb;
+        bios_set_timer(get_ticks() + calc_time_slice(next_pcb->workload, 0, 0));
+        switch_to(cur_pcb, next_pcb);
+        screen_move_cursor(current_running->cursor_x, current_running->cursor_y);
+        return;
     }
 
-    pcb_t* ready_pcb = get_pcb_from_list(ready_queue.prev);
-    ready_pcb->status = TASK_RUNNING;
-    list_del(&ready_pcb->list);
+    if(&ready_queue==ready_queue.prev){
+       if (cur_pcb->pid != 0 && cur_pcb->status == TASK_RUNNING) {
+           bios_set_timer(get_ticks() + BASE_SLICE);
+       }
+       return ;
+    }
+
+    next_pcb = get_pcb_from_list(ready_queue.prev);
+    next_pcb->status = TASK_RUNNING;
+    list_del(&next_pcb->list);
 
     if(cur_pcb->pid != 0 && cur_pcb->status == TASK_RUNNING) {
         cur_pcb->status = TASK_READY;
         list_add(&cur_pcb->list, &ready_queue);
     }
-    
-    
-    // TODO: [p2-task1] switch_to current_running
-    current_running = ready_pcb;
-    switch_to(cur_pcb, ready_pcb);
+
+    current_running = next_pcb;
+    bios_set_timer(get_ticks() + BASE_SLICE);
+    switch_to(cur_pcb, next_pcb);
     screen_move_cursor(current_running->cursor_x, current_running->cursor_y);
 
 
@@ -78,7 +169,11 @@ void do_sleep(uint32_t sleep_time)
 
 long do_set_sche_workload(int workload)
 {
-    (void)workload;
+    if (current_running->use_workload_sched && workload > current_running->workload) {
+        current_running->task_id += 1;
+        current_running->slice_cnt = 0;
+    }
+    current_running->workload = workload;
     return 0;
 }
 

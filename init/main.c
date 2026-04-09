@@ -208,6 +208,10 @@ static void init_pcb(void)
         pcb[i].cursor_x    = 0;
         pcb[i].cursor_y    = 0;
         pcb[i].wakeup_time = 0;
+        pcb[i].workload    = 0;
+        pcb[i].task_id     = 0;
+        pcb[i].use_workload_sched = strncmp(tasks[i].taskname, "fly", 3) == 0;
+        pcb[i].slice_cnt   = 0;
         
         uint64_t entry_addr = load_task_img(tasks[i].taskname);
         init_pcb_stack(pcb[i].kernel_sp,pcb[i].user_sp,entry_addr,pcb+i);

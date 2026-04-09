@@ -7,7 +7,7 @@
  * from: https://www.asciiart.eu/vehicles/airplanes
  */
 
-#define CYCLE_PER_MOVE 20
+#define CYCLE_PER_MOVE 2000000
 #define LENGTH 60
 #define CHECK_POINT 20
 
@@ -23,8 +23,9 @@ int main(void)
 
     while (1)
     {
+        int next_workload;
         int clk = sys_get_tick();
-        remain_length = LENGTH;
+        remain_length = CHECK_POINT;
         sys_set_sche_workload(remain_length);
 
 	sys_move_cursor(CHECK_POINT + 8, j);
@@ -49,7 +50,12 @@ int main(void)
                 printf("%s", plane3);
                 // sys_yield();
                 // for (int j=0;j<200000;j++); // wait
-                if (remain_length) remain_length--;
+                if (i / CYCLE_PER_MOVE < CHECK_POINT) {
+                    next_workload = CHECK_POINT - i / CYCLE_PER_MOVE - 1;
+                } else {
+                    next_workload = LENGTH - i / CYCLE_PER_MOVE - 1;
+                }
+                remain_length = next_workload > 0 ? next_workload : 0;
                 sys_set_sche_workload(remain_length);
             }
         }
