@@ -114,7 +114,7 @@ clean:
 
 floppy:
 	diskutil unmountDisk $(DISK)
-	sudo dd if=$(DIR_BUILD)/image of=$(DISK) bs=1m
+	sudo dd if=$(DIR_BUILD)/image of=/dev/$(notdir $(DISK))s3 bs=1M
 	diskutil eject $(DISK)
 
 asm: $(ELF_BOOT) $(ELF_MAIN) $(ELF_USER)
