@@ -7,7 +7,7 @@
  * from: https://www.asciiart.eu/vehicles/airplanes
  */
 
-#define CYCLE_PER_MOVE 5000000
+#define CYCLE_PER_MOVE 50000
 #define LENGTH 60
 #define CHECK_POINT 50
 
