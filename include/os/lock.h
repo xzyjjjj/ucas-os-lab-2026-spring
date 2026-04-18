@@ -30,7 +30,7 @@
 
 #include <os/list.h>
 
-#define LOCK_NUM 16
+#define LOCK_NUM 64
 
 typedef enum {
     UNLOCKED,
@@ -64,6 +64,11 @@ void do_mutex_lock_release(int mlock_idx);
 typedef struct barrier
 {
     // TODO [P3-TASK2 barrier]
+    int key;
+    int goal;        // 需要到达的人数
+    int count;       // 当前已经到达的人数
+    int lock;        // 保护 barrier 内部状态（mutex 索引）
+    list_head wait_queue;  // 等待队列
 } barrier_t;
 
 #define BARRIER_NUM 16
@@ -76,6 +81,10 @@ void do_barrier_destroy(int bar_idx);
 typedef struct condition
 {
     // TODO [P3-TASK2 condition]
+    int key;
+    list_head wait_list;
+    int cond_lock;   // condition 内部锁（mutex 索引）
+    int mutex_lock;  // 关联的外部 mutex 索引
 } condition_t;
 
 #define CONDITION_NUM 16
@@ -105,6 +114,16 @@ void do_semaphore_destroy(int sema_idx);
 typedef struct mailbox
 {
     // TODO [P3-TASK2 mailbox]
+    char name[32]; // 名字
+    char buf[MAX_MBOX_LENGTH];
+    int buf_size;
+    int rd_p; // 读指针
+    int wr_p; // 写指针
+    int user_num; // 引用计数：当前打开该邮箱的进程数
+    list_head send_queue;
+    list_head recv_queue;
+
+    mutex_lock_t lock; 
 } mailbox_t;
 
 #define MBOX_NUM 16

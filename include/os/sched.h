@@ -97,7 +97,9 @@ typedef struct pcb
 
 static inline pcb_t *get_pcb_from_list(list_node_t *node)
 {
-    return (pcb_t *)((char *)node - sizeof(reg_t) * 2);
+    // debug::因为 pcb 变了所以这里要做相应的更改
+    // return (pcb_t *)((char *)node - sizeof(reg_t) * 2);
+    return (pcb_t *)((char *)node - (ptr_t)&(((pcb_t *)0)->list));
 }
 
 /* ready queue to run */

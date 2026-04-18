@@ -201,6 +201,10 @@ static void init_pcb(void)
     /* TODO: [p2-task1] load needed tasks and init their corresponding PCB */
     int task_num = *(volatile uint16_t *)APP_INFO_NUM_MEM_LOC;
     for(int i = 0; i < task_num; i++) {
+        if (strcmp(tasks[i].taskname, "shell") != 0) {
+            continue;
+        }
+
         pcb[i].kernel_sp   = allocKernelPage(1) + PAGE_SIZE;
         pcb[i].user_sp     = allocUserPage(1)   + PAGE_SIZE;
         pcb[i].pid         = process_id++;
@@ -226,16 +230,36 @@ static void init_pcb(void)
 static void init_syscall(void)
 {
     // TODO: [p2-task3] initialize system call table.
+    syscall[SYSCALL_EXEC]              = (long (*)())do_exec;
+    syscall[SYSCALL_EXIT]              = (long (*)())do_exit;
     syscall[SYSCALL_SLEEP]             = (long (*)())do_sleep;
+    syscall[SYSCALL_KILL]              = (long (*)())do_kill;
+    syscall[SYSCALL_WAITPID]           = (long (*)())do_waitpid;
+    syscall[SYSCALL_PS]                = (long (*)())do_process_show;
+    syscall[SYSCALL_GETPID]            = (long (*)())do_getpid;
     syscall[SYSCALL_YIELD]             = (long (*)())do_scheduler;
     syscall[SYSCALL_WRITE]             = (long (*)())screen_write;
+    syscall[SYSCALL_READCH]            = (long (*)())port_read_ch;
     syscall[SYSCALL_CURSOR]            = (long (*)())screen_move_cursor;
     syscall[SYSCALL_REFLUSH]           = (long (*)())screen_reflush;
+    syscall[SYSCALL_CLEAR]             = (long (*)())screen_clear;
     syscall[SYSCALL_GET_TIMEBASE]      = (long (*)())get_time_base;
     syscall[SYSCALL_GET_TICK]          = (long (*)())get_ticks;
     syscall[SYSCALL_LOCK_INIT]         = (long (*)())do_mutex_lock_init;
     syscall[SYSCALL_LOCK_ACQ]          = (long (*)())do_mutex_lock_acquire;
     syscall[SYSCALL_LOCK_RELEASE]      = (long (*)())do_mutex_lock_release;
+    syscall[SYSCALL_BARR_INIT]         = (long (*)())do_barrier_init;
+    syscall[SYSCALL_BARR_WAIT]         = (long (*)())do_barrier_wait;
+    syscall[SYSCALL_BARR_DESTROY]      = (long (*)())do_barrier_destroy;
+    syscall[SYSCALL_COND_INIT]         = (long (*)())do_condition_init;
+    syscall[SYSCALL_COND_WAIT]         = (long (*)())do_condition_wait;
+    syscall[SYSCALL_COND_SIGNAL]       = (long (*)())do_condition_signal;
+    syscall[SYSCALL_COND_BROADCAST]    = (long (*)())do_condition_broadcast;
+    syscall[SYSCALL_COND_DESTROY]      = (long (*)())do_condition_destroy;
+    syscall[SYSCALL_MBOX_OPEN]         = (long (*)())do_mbox_open;
+    syscall[SYSCALL_MBOX_CLOSE]        = (long (*)())do_mbox_close;
+    syscall[SYSCALL_MBOX_SEND]         = (long (*)())do_mbox_send;
+    syscall[SYSCALL_MBOX_RECV]         = (long (*)())do_mbox_recv;
     syscall[SYSCALL_SET_SCHE_WORKLOAD] = (long (*)())do_set_sche_workload;  
 }
 /************************************************************/
