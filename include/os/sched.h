@@ -31,8 +31,11 @@
 
 #include <type.h>
 #include <os/list.h>
+#include <os/smp.h>
 
 #define NUM_MAX_TASK 16
+#define CPU_MASK(cpu_id) (1UL << (cpu_id))
+#define CPU_MASK_ALL     ((1UL << NR_CPUS) - 1)
 
 /* used to save register infomation */
 typedef struct regs_context
@@ -93,6 +96,8 @@ typedef struct pcb
     int use_workload_sched;
     uint64_t slice_cnt;
 
+    uint64_t affinity_mask;
+
 } pcb_t;
 
 static inline pcb_t *get_pcb_from_list(list_node_t *node)
@@ -122,6 +127,7 @@ extern void switch_to(pcb_t *prev, pcb_t *next);
 void do_scheduler(void);
 void do_sleep(uint32_t);
 long do_set_sche_workload(int workload);
+long do_taskset(pid_t pid, uint64_t mask);
 
 void do_block(list_node_t *, list_head *queue);
 void do_unblock(list_node_t *);

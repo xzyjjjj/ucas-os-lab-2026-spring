@@ -179,6 +179,59 @@ int main(void)
             sys_move_cursor(0,SHELL_BEGIN);
             printf("========================== COMMAND =========================\n ");
         }
+        else if (strcmp("taskset",argv[0])==0) {
+            if (argc >= 2 && strcmp("-p", argv[1]) == 0) {
+                if (argc != 4) {
+                    printf("Error: usage: taskset -p <mask> <pid>\n");
+                    printf("> root@UCAS_OS: ");
+                    pos = 0;
+                    buf[0] = '\0';
+                    continue;
+                }
+
+                int mask = atoi(argv[2]);
+                pid_t pid = atoi(argv[3]);
+                if (sys_taskset(pid, mask) == 0) {
+                    printf("Info: set pid %d affinity mask = 0x%x successfully\n", pid, mask);
+                }
+                else {
+                    printf("Error: taskset failed,pid = %d,mask = 0x%x\n", pid, mask);
+                }
+            }
+            else {
+                if (argc < 3) {
+                    printf("Error: usage: taskset <mask> <task> [args ...] [&]\n");
+                    printf("> root@UCAS_OS: ");
+                    pos = 0;
+                    buf[0] = '\0';
+                    continue;
+                }
+
+                int mask = atoi(argv[1]);
+                int back = (strcmp("&", argv[argc - 1]) == 0);
+                int exec_argc = argc - back - 2;
+                char* exec_argv[ARG_MAX_NUM];
+                for (int i = 0; i < exec_argc; i++) {
+                    exec_argv[i] = argv[i + 2];
+                }
+
+                pid_t pid = sys_exec(argv[2], exec_argc, exec_argv);
+                if (pid != 0) {
+                    if (sys_taskset(pid, mask) == 0) {
+                        printf("\n Info: execute %s successfully,pid = %d,mask = 0x%x \n ",
+                               argv[2], pid, mask);
+                    }
+                    else {
+                        printf("\n Error: execute %s successfully,pid = %d,but taskset failed \n ",
+                               argv[2], pid);
+                    }
+                    if (!back) sys_waitpid(pid);
+                }
+                else {
+                    printf("\nError: execute failed!!! \n ");
+                }
+            }
+        }
         else {
             printf("\n Error: Unknown command %s \n ",argv[0]);            
         }

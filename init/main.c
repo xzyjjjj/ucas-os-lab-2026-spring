@@ -217,6 +217,7 @@ static void init_pcb(void)
         pcb[i].stage_id    = 0;
         pcb[i].use_workload_sched = strncmp(tasks[i].taskname, "fly", 3) == 0;
         pcb[i].slice_cnt   = 0;
+        pcb[i].affinity_mask = CPU_MASK_ALL;
         
         uint64_t entry_addr = load_task_img(tasks[i].taskname);
         init_pcb_stack(pcb[i].kernel_sp,pcb[i].user_sp,entry_addr,pcb+i);
@@ -262,6 +263,7 @@ static void init_syscall(void)
     syscall[SYSCALL_MBOX_SEND]         = (long (*)())do_mbox_send;
     syscall[SYSCALL_MBOX_RECV]         = (long (*)())do_mbox_recv;
     syscall[SYSCALL_SET_SCHE_WORKLOAD] = (long (*)())do_set_sche_workload;  
+    syscall[SYSCALL_TASKSET]           = (long (*)())do_taskset;
 }
 /************************************************************/
 

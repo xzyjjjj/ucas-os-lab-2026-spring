@@ -168,6 +168,11 @@ pid_t sys_getpid()
     return invoke_syscall(SYSCALL_GETPID,IGNORE,IGNORE,IGNORE,IGNORE,IGNORE);
 }
 
+int sys_taskset(pid_t pid, uint64_t mask)
+{
+    return invoke_syscall(SYSCALL_TASKSET, pid, mask, IGNORE, IGNORE, IGNORE);
+}
+
 int  sys_getchar(void)
 {
     /* TODO: [p3-task1] call invoke_syscall to implement sys_getchar */

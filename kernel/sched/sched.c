@@ -17,20 +17,21 @@
 #define MAX_SLICE  (TIMER_INTERVAL)
 #define EXEC_ARG_MAX 32
 
-
 pcb_t pcb[NUM_MAX_TASK];
 const ptr_t pid0_stack = INIT_KERNEL_STACK + PAGE_SIZE;
 const ptr_t slave_pid0_stack = 0x50800000;
 pcb_t pid0_pcb = {
     .pid = 0,
     .kernel_sp = (ptr_t)pid0_stack,
-    .user_sp = (ptr_t)pid0_stack
+    .user_sp = (ptr_t)pid0_stack,
+    .affinity_mask = CPU_MASK(0)
 };
 
 pcb_t slave_pid0_pcb = {
     .pid = 0,
     .kernel_sp = (ptr_t)slave_pid0_stack,
-    .user_sp = (ptr_t)slave_pid0_stack
+    .user_sp = (ptr_t)slave_pid0_stack,
+    .affinity_mask = CPU_MASK(1)
 };
 
 LIST_HEAD(ready_queue);
@@ -212,17 +213,28 @@ static int is_sched_task_better(pcb_t *task, pcb_t *best)
     return task->pid < best->pid;
 }
 
-static pcb_t *pick_fly_task(pcb_t *cur_pcb)
+static uint64_t normalize_affinity_mask(uint64_t mask)
+{
+    return mask & CPU_MASK_ALL;
+}
+
+static int task_can_run_on_cpu(pcb_t *task, int cpu_id)
+{
+    return (task->affinity_mask & CPU_MASK(cpu_id)) != 0;
+}
+
+static pcb_t *pick_fly_task(pcb_t *cur_pcb, int cpu_id)
 {
     pcb_t *best = NULL;
 
-    if (cur_pcb->pid != 0 && cur_pcb->status == TASK_RUNNING && cur_pcb->use_workload_sched) {
+    if (cur_pcb->pid != 0 && cur_pcb->status == TASK_RUNNING
+        && cur_pcb->use_workload_sched && task_can_run_on_cpu(cur_pcb, cpu_id)) {
         best = cur_pcb;
     }
 
     for (list_node_t *p = ready_queue.next; p != &ready_queue; p = p->next) {
         pcb_t *task = get_pcb_from_list(p);
-        if (!task->use_workload_sched) {
+        if (!task->use_workload_sched || !task_can_run_on_cpu(task, cpu_id)) {
             continue;
         }
         if (is_sched_task_better(task, best)) {
@@ -231,6 +243,17 @@ static pcb_t *pick_fly_task(pcb_t *cur_pcb)
     }
 
     return best;
+}
+
+static pcb_t *pick_ready_task(int cpu_id)
+{
+    for (list_node_t *p = ready_queue.prev; p != &ready_queue; p = p->prev) {
+        pcb_t *task = get_pcb_from_list(p);
+        if (task_can_run_on_cpu(task, cpu_id)) {
+            return task;
+        }
+    }
+    return NULL;
 }
 
 void do_scheduler(void)
@@ -246,9 +269,10 @@ void do_scheduler(void)
     /************************************************************/
 
     // TODO: [p2-task1] Modify the current_running pointer.
-    pcb_t* cur_pcb = current_running;    
+    pcb_t* cur_pcb = current_running;
+    int cpu_id = get_current_cpu_id();
 
-    pcb_t *next_pcb = pick_fly_task(cur_pcb);
+    pcb_t *next_pcb = pick_fly_task(cur_pcb, cpu_id);
 
     if (next_pcb != NULL) {
         next_pcb->slice_cnt += 1;
@@ -274,14 +298,17 @@ void do_scheduler(void)
         return;
     }
 
-    if(&ready_queue==ready_queue.prev){
-       if (cur_pcb->pid != 0 && cur_pcb->status == TASK_RUNNING) {
+    next_pcb = pick_ready_task(cpu_id);
+
+    if(next_pcb == NULL){
+       if (cur_pcb->pid != 0 && cur_pcb->status == TASK_RUNNING
+           && task_can_run_on_cpu(cur_pcb, cpu_id)) {
            bios_set_timer(get_ticks() + BASE_SLICE);
            spin_lock_release(&sched_lock);
            return ;
        }
        if (cur_pcb->pid != 0) {
-           pcb_t *idle_pcb = get_current_cpu_id() == 0 ? &pid0_pcb : &slave_pid0_pcb;
+           pcb_t *idle_pcb = cpu_id == 0 ? &pid0_pcb : &slave_pid0_pcb;
            idle_pcb->status = TASK_RUNNING;
            current_running = idle_pcb;
            bios_set_timer(get_ticks() + BASE_SLICE);
@@ -294,7 +321,6 @@ void do_scheduler(void)
        return ;
     }
 
-    next_pcb = get_pcb_from_list(ready_queue.prev);
     next_pcb->status = TASK_RUNNING;
     list_del(&next_pcb->list);
 
@@ -339,6 +365,30 @@ long do_set_sche_workload(int workload)
         current_running->slice_cnt = 0;
     }
     current_running->workload = workload;
+    return 0;
+}
+
+long do_taskset(pid_t pid, uint64_t mask)
+{
+    mask = normalize_affinity_mask(mask);
+    if (mask == 0) {
+        return -1;
+    }
+
+    spin_lock_acquire(&sched_lock);
+    pcb_t *target = find_pcb_by_pid(pid);
+    if (target == NULL) {
+        spin_lock_release(&sched_lock);
+        return -1;
+    }
+    target->affinity_mask = mask;
+    spin_lock_release(&sched_lock);
+
+    if (target == current_running
+        && !task_can_run_on_cpu(target, get_current_cpu_id())) {
+        do_scheduler();
+    }
+
     return 0;
 }
 
@@ -418,6 +468,7 @@ pid_t do_exec(char *name, int argc, char *argv[])
     new_pcb->stage_id = 0;
     new_pcb->use_workload_sched = 0;
     new_pcb->slice_cnt = 0;
+    new_pcb->affinity_mask = CPU_MASK_ALL;
     new_pcb->wait_list.prev = &new_pcb->wait_list;
     new_pcb->wait_list.next = &new_pcb->wait_list;
 
