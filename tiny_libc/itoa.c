@@ -32,27 +32,33 @@
 
 int itoa(int num, char* str, int len, int base)
 {
-	int sum = num;
+	unsigned int value;
 	int i = 0;
-	int digit;
+	int neg = 0;
 
-	if (len == 0)
+	if (str == NULL || len <= 1 || base < 2 || base > 16)
 		return -1;
 
-	do
-	{
-		digit = sum % base;
+	if (num < 0 && base == 10) {
+		neg = 1;
+		value = (unsigned int)(-(long long)num);
+	} else {
+		value = (unsigned int)num;
+	}
 
-		if (digit < 0xA)
-			str[i++] = '0' + digit;
-		else
-			str[i++] = 'A' + digit - 0xA;
+	do {
+		unsigned int digit = value % (unsigned int)base;
+		if (i >= len - 1)
+			return -1;
+		str[i++] = (digit < 10) ? ('0' + digit) : ('A' + digit - 10);
+		value /= (unsigned int)base;
+	} while (value != 0);
 
-		sum /= base;
-	} while (sum && (i < (len - 1)));
-
-	if (i == (len - 1) && sum)
-		return -1;
+	if (neg) {
+		if (i >= len - 1)
+			return -1;
+		str[i++] = '-';
+	}
 
 	str[i] = '\0';
 	strrev(str);

@@ -5,6 +5,8 @@
 #include <os/mm.h>
 #include <os/loader.h>
 #include <os/kernel.h>
+#include <os/string.h>
+#include <os/smp.h>
 #include <screen.h>
 #include <printk.h>
 #include <assert.h>
@@ -13,14 +15,22 @@
 #define BASE_SLICE (TIMER_INTERVAL)
 #define MIN_SLICE  (TIMER_INTERVAL)
 #define MAX_SLICE  (TIMER_INTERVAL)
+#define EXEC_ARG_MAX 32
 
 
 pcb_t pcb[NUM_MAX_TASK];
 const ptr_t pid0_stack = INIT_KERNEL_STACK + PAGE_SIZE;
+const ptr_t slave_pid0_stack = 0x50800000;
 pcb_t pid0_pcb = {
     .pid = 0,
     .kernel_sp = (ptr_t)pid0_stack,
     .user_sp = (ptr_t)pid0_stack
+};
+
+pcb_t slave_pid0_pcb = {
+    .pid = 0,
+    .kernel_sp = (ptr_t)slave_pid0_stack,
+    .user_sp = (ptr_t)slave_pid0_stack
 };
 
 LIST_HEAD(ready_queue);
@@ -28,6 +38,7 @@ LIST_HEAD(sleep_queue);
 
 /* global process id */
 pid_t process_id = 1;
+static spin_lock_t sched_lock;
 
 extern void ret_from_exception();
 
@@ -73,10 +84,92 @@ static pcb_t *find_pcb_by_pid(pid_t pid)
     return NULL;
 }
 
+static char **copy_exec_argv_to_user_stack(pcb_t *new_pcb, int *argc_io, char *argv[])
+{
+    if (argc_io == NULL || *argc_io <= 0 || argv == NULL) {
+        return NULL;
+    }
+
+    int argc = *argc_io;
+    if (argc > EXEC_ARG_MAX) {
+        argc = EXEC_ARG_MAX;
+    }
+
+    ptr_t stack_floor = new_pcb->user_stack_base;
+    ptr_t stack_top = new_pcb->user_sp;
+    ptr_t cursor = stack_floor;
+    ptr_t arg_addr[EXEC_ARG_MAX];
+
+    uint32_t table_bytes = (uint32_t)(argc + 1) * sizeof(char *);
+    if (cursor + table_bytes >= stack_top) {
+        return NULL;
+    }
+
+    char **child_argv = (char **)cursor;
+    cursor += table_bytes;
+
+    for (int i = argc - 1; i >= 0; i--) {
+        if (argv[i] == NULL) {
+            arg_addr[i] = 0;
+            continue;
+        }
+
+        uint32_t len = (uint32_t)strlen(argv[i]) + 1;
+        if (cursor + len >= stack_top) {
+            return NULL;
+        }
+
+        memcpy((uint8_t *)cursor, (const uint8_t *)argv[i], len);
+        arg_addr[i] = cursor;
+        cursor += len;
+    }
+
+    for (int i = 0; i < argc; i++) {
+        child_argv[i] = (char *)arg_addr[i];
+    }
+    child_argv[argc] = NULL;
+
+    *argc_io = argc;
+    return child_argv;
+}
+
+static int normalize_exec_argc(int argc, char *argv[])
+{
+    if (argc > 0) {
+        return argc;
+    }
+    if (argv == NULL) {
+        return 0;
+    }
+
+    int fixed = 0;
+    while (fixed < EXEC_ARG_MAX && argv[fixed] != NULL) {
+        fixed++;
+    }
+    return fixed;
+}
+
 static void wake_waiters(pcb_t *target)
 {
     while (target->wait_list.prev != &target->wait_list) {
         do_unblock(target->wait_list.prev);
+    }
+}
+
+static void check_sleeping_nolock(void)
+{
+    list_node_t *p, *tmp;
+    pcb_t *task;
+    uint64_t cur_time = get_ticks();
+
+    for (p = sleep_queue.next; p != &sleep_queue; p = tmp) {
+        tmp = p->next;
+        task = get_pcb_from_list(p);
+        if (task->wakeup_time <= cur_time) {
+            list_del(&task->list);
+            task->status = TASK_READY;
+            list_add(&task->list, &ready_queue);
+        }
     }
 }
 
@@ -146,7 +239,8 @@ void do_scheduler(void)
     // FI：每次都往表头后面加
     // FO：每次都从表头前面（实际上是队尾）取
     // TODO: [p2-task3] Check sleep queue to wake up PCBs
-    check_sleeping();
+    spin_lock_acquire(&sched_lock);
+    check_sleeping_nolock();
     /************************************************************/
     /* Do not touch this comment. Reserved for future projects. */
     /************************************************************/
@@ -160,6 +254,7 @@ void do_scheduler(void)
         next_pcb->slice_cnt += 1;
         if (next_pcb == cur_pcb) {
             bios_set_timer(get_ticks() + calc_time_slice(cur_pcb->workload, 0, 0));
+            spin_lock_release(&sched_lock);
             return;
         }
 
@@ -173,6 +268,7 @@ void do_scheduler(void)
 
         current_running = next_pcb;
         bios_set_timer(get_ticks() + calc_time_slice(next_pcb->workload, 0, 0));
+        spin_lock_release(&sched_lock);
         switch_to(cur_pcb, next_pcb);
         screen_move_cursor(current_running->cursor_x, current_running->cursor_y);
         return;
@@ -181,7 +277,20 @@ void do_scheduler(void)
     if(&ready_queue==ready_queue.prev){
        if (cur_pcb->pid != 0 && cur_pcb->status == TASK_RUNNING) {
            bios_set_timer(get_ticks() + BASE_SLICE);
+           spin_lock_release(&sched_lock);
+           return ;
        }
+       if (cur_pcb->pid != 0) {
+           pcb_t *idle_pcb = get_current_cpu_id() == 0 ? &pid0_pcb : &slave_pid0_pcb;
+           idle_pcb->status = TASK_RUNNING;
+           current_running = idle_pcb;
+           bios_set_timer(get_ticks() + BASE_SLICE);
+           spin_lock_release(&sched_lock);
+           switch_to(cur_pcb, idle_pcb);
+           screen_move_cursor(current_running->cursor_x, current_running->cursor_y);
+           return;
+       }
+       spin_lock_release(&sched_lock);
        return ;
     }
 
@@ -196,6 +305,7 @@ void do_scheduler(void)
 
     current_running = next_pcb;
     bios_set_timer(get_ticks() + BASE_SLICE);
+    spin_lock_release(&sched_lock);
     switch_to(cur_pcb, next_pcb);
     screen_move_cursor(current_running->cursor_x, current_running->cursor_y);
 
@@ -210,12 +320,14 @@ void do_sleep(uint32_t sleep_time)
     // 2. set the wake up time for the blocked task
     // 3. reschedule because the current_running is blocked.
     pcb_t *cur_pcb = current_running;
+    spin_lock_acquire(&sched_lock);
     list_del(&cur_pcb->list);
     cur_pcb->status = TASK_BLOCKED;
     list_add(&cur_pcb->list, &sleep_queue);
 
     // get_tick(): 当前 tick 的时间戳；time_base: 一秒对应多少 tick
     cur_pcb->wakeup_time = get_ticks() + sleep_time * time_base;
+    spin_lock_release(&sched_lock);
 
     do_scheduler();
 }
@@ -234,9 +346,11 @@ void do_block(list_node_t *pcb_node, list_head *queue)
 {
     // TODO: [p2-task2] block the pcb task into the block queue
     pcb_t* blocked_pcb = get_pcb_from_list(pcb_node);
+    spin_lock_acquire(&sched_lock);
     list_del(&blocked_pcb->list);
     blocked_pcb->status = TASK_BLOCKED;
     list_add(&blocked_pcb->list, queue);
+    spin_lock_release(&sched_lock);
     do_scheduler();
 }
 
@@ -244,9 +358,11 @@ void do_unblock(list_node_t *pcb_node)
 {
     // TODO: [p2-task2] unblock the `pcb` from the block queue
     pcb_t* unblocked_pcb = get_pcb_from_list(pcb_node);
+    spin_lock_acquire(&sched_lock);
     list_del(&unblocked_pcb->list);
     unblocked_pcb->status = TASK_READY;
     list_add(&unblocked_pcb->list, &ready_queue);
+    spin_lock_release(&sched_lock);
 }
 
 pid_t do_getpid()
@@ -267,9 +383,6 @@ pid_t do_exec(int id, int argc, uint64_t arg0, uint64_t arg1, uint64_t arg2)
 #else
 pid_t do_exec(char *name, int argc, char *argv[])
 {
-    (void)argc;
-    (void)argv;
-
     if (name == NULL || name[0] == '\0') {
         return 0;
     }
@@ -279,6 +392,7 @@ pid_t do_exec(char *name, int argc, char *argv[])
         return 0;
     }
 
+    spin_lock_acquire(&sched_lock);
     pcb_t *new_pcb = NULL;
     for (int i = 0; i < NUM_MAX_TASK; i++) {
         if (pcb[i].pid == 0 || pcb[i].status == TASK_EXITED) {
@@ -287,6 +401,7 @@ pid_t do_exec(char *name, int argc, char *argv[])
         }
     }
     if (new_pcb == NULL) {
+        spin_lock_release(&sched_lock);
         return 0;
     }
 
@@ -306,8 +421,20 @@ pid_t do_exec(char *name, int argc, char *argv[])
     new_pcb->wait_list.prev = &new_pcb->wait_list;
     new_pcb->wait_list.next = &new_pcb->wait_list;
 
-    init_pcb_stack(new_pcb->kernel_sp, new_pcb->user_sp, entry_addr, new_pcb, argc, argv);
+    int exec_argc = normalize_exec_argc(argc, argv);
+    char **exec_argv = NULL;
+    if (exec_argc > 0) {
+        exec_argv = copy_exec_argv_to_user_stack(new_pcb, &exec_argc, argv);
+        if (exec_argv == NULL) {
+            new_pcb->status = TASK_EXITED;
+            spin_lock_release(&sched_lock);
+            return 0;
+        }
+    }
+
+    init_pcb_stack(new_pcb->kernel_sp, new_pcb->user_sp, entry_addr, new_pcb, exec_argc, exec_argv);
     list_add(&new_pcb->list, &ready_queue);
+    spin_lock_release(&sched_lock);
 
     return new_pcb->pid;
 }
@@ -316,7 +443,9 @@ pid_t do_exec(char *name, int argc, char *argv[])
 void do_exit(void)
 {
     pcb_t *cur = current_running;
+    spin_lock_acquire(&sched_lock);
     cur->status = TASK_EXITED;
+    spin_lock_release(&sched_lock);
     wake_waiters(cur);
     do_scheduler();
 }

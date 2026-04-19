@@ -3,14 +3,12 @@
 .section ".entry_function","ax"
 ENTRY(_start)
 
+    /* Preserve argc/argv passed from kernel in a0/a1. */
+    mv   s0, a0
+    mv   s1, a1
+
     /* TODO: [p1-task3] setup C runtime environment for the user program */
-    // User stack top = current task slot base + TASK_SIZE(0x10000).
-    // _start is linked at each slot base (0x52xx0000), so align down by 64KB.
-    la   sp, _start
-    // srli sp, sp, 16
-    // slli sp, sp, 16
-    li   t2, 0x10000    // 内存中给用户程序的“槽”的末尾当作桟
-    add  sp, sp, t2
+    /* Keep the per-process user stack prepared by kernel (a private stack per task instance). */
     addi sp, sp, -16
     sd   ra, 8(sp)
 
@@ -23,15 +21,13 @@ ENTRY(_start)
     j    1b              // b = backward，往前找最近的 1:。
 2:
 
+    /* Restore argc/argv before entering C main(argc, argv). */
+    mv   a0, s0
+    mv   a1, s1
 
     /* TODO: [p1-task3] enter main function */
     jal  ra, main
 
-
-    /* TODO: [p1-task3] finish task and return to the kernel, replace this in p3-task2! */
-    ld   ra, 8(sp)
-    addi sp, sp, 16
-    jr   ra
 
     /************************************************************/
     /* TODO: [P3] call sys_exit */
@@ -39,7 +35,6 @@ ENTRY(_start)
     /************************************************************/
 // while(1) loop, unreachable here
 loop:
-    wfi
     j loop
 
 END(_start)

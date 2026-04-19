@@ -4,6 +4,7 @@
 #include <os/sched.h>
 #include <os/irq.h>
 #include <os/kernel.h>
+#include <os/lock.h>
 
 #define SCREEN_WIDTH    80
 #define SCREEN_HEIGHT   50
@@ -12,6 +13,7 @@
 /* screen buffer */
 char new_screen[SCREEN_HEIGHT * SCREEN_WIDTH] = {0};
 char old_screen[SCREEN_HEIGHT * SCREEN_WIDTH] = {0};
+static spin_lock_t screen_lock;
 
 /* cursor position */
 static void vt100_move_cursor(int x, int y)
@@ -36,7 +38,7 @@ static void vt100_hidden_cursor()
 
 /* write a char */
 /* write a char */
-void screen_write_ch(char ch)
+static void screen_write_ch_unlocked(char ch)
 {
     // TODO: [P3] support backspace here
     if (ch == '\n')
@@ -75,18 +77,48 @@ void screen_write_ch(char ch)
     }
 }
 
+void screen_write_ch(char ch)
+{
+    spin_lock_acquire(&screen_lock);
+    screen_write_ch_unlocked(ch);
+    spin_lock_release(&screen_lock);
+}
+
 
 
 void init_screen(void)
 {
+    spin_lock_init(&screen_lock);
     vt100_hidden_cursor();
     vt100_clear();
     screen_clear();
 }
 
+static void screen_reflush_unlocked(void)
+{
+    int i, j;
+
+    for (i = 0; i < SCREEN_HEIGHT; i++)
+    {
+        for (j = 0; j < SCREEN_WIDTH; j++)
+        {
+            if (new_screen[SCREEN_LOC(j, i)] != old_screen[SCREEN_LOC(j, i)])
+            {
+                vt100_move_cursor(j + 1, i + 1);
+                bios_putchar(new_screen[SCREEN_LOC(j, i)]);
+                old_screen[SCREEN_LOC(j, i)] = new_screen[SCREEN_LOC(j, i)];
+            }
+        }
+    }
+
+    vt100_move_cursor(current_running->cursor_x + 1, current_running->cursor_y + 1);
+}
+
 void screen_clear(void)
 {
     int i, j;
+
+    spin_lock_acquire(&screen_lock);
 	vt100_clear();
     for (i = 0; i < SCREEN_HEIGHT; i++)
     {
@@ -98,11 +130,13 @@ void screen_clear(void)
     }
     current_running->cursor_x = 0;
     current_running->cursor_y = 0;
-    screen_reflush();
+    screen_reflush_unlocked();
+    spin_lock_release(&screen_lock);
 }
 
 void screen_move_cursor(int x, int y)
 {
+    spin_lock_acquire(&screen_lock);
     if (x >= SCREEN_WIDTH)
         x = SCREEN_WIDTH - 1;
     else if (x < 0)
@@ -114,6 +148,7 @@ void screen_move_cursor(int x, int y)
     current_running->cursor_x = x;
     current_running->cursor_y = y;
     vt100_move_cursor(x + 1, y + 1);
+    spin_lock_release(&screen_lock);
 }
 
 
@@ -123,10 +158,12 @@ void screen_write(char *buff)
     int i = 0;
     int l = strlen(buff);
 
+    spin_lock_acquire(&screen_lock);
     for (i = 0; i < l; i++)
     {
-        screen_write_ch(buff[i]);
+        screen_write_ch_unlocked(buff[i]);
     }
+    spin_lock_release(&screen_lock);
 }
 
 /*
@@ -137,23 +174,7 @@ void screen_write(char *buff)
  */
 void screen_reflush(void)
 {
-    int i, j;
-
-    /* here to reflush screen buffer to serial port */
-    for (i = 0; i < SCREEN_HEIGHT; i++)
-    {
-        for (j = 0; j < SCREEN_WIDTH; j++)
-        {
-            /* We only print the data of the modified location. */
-            if (new_screen[SCREEN_LOC(j, i)] != old_screen[SCREEN_LOC(j, i)])
-            {
-                vt100_move_cursor(j + 1, i + 1);
-                bios_putchar(new_screen[SCREEN_LOC(j, i)]);
-                old_screen[SCREEN_LOC(j, i)] = new_screen[SCREEN_LOC(j, i)];
-            }
-        }
-    }
-
-    /* recover cursor position */
-    vt100_move_cursor(current_running->cursor_x + 1, current_running->cursor_y + 1);
+    spin_lock_acquire(&screen_lock);
+    screen_reflush_unlocked();
+    spin_lock_release(&screen_lock);
 }

@@ -5,24 +5,26 @@
 
 static const long IGNORE __attribute__((unused)) = 0L;
 
-static long invoke_syscall(long sysno, long arg0, long arg1, long arg2,
-                           long arg3, long arg4)
+__attribute__((noinline)) static long invoke_syscall(long sysno,
+                                                      long arg0,
+                                                      long arg1,
+                                                      long arg2,
+                                                      long arg3,
+                                                      long arg4)
 {
-    /* TODO: [p2-task3] implement invoke_syscall via inline assembly */
-    long result;
-    asm volatile (
-        "mv   a7,%1\n\t"  // (%1) sysno -> a7  把第 1 号输入操作数移动到寄存器 a7。
-        "mv   a0,%2\n\t"  // (%2) arg0  -> a0
-        "mv   a1,%3\n\t"  // (%3) arg1  -> a1
-        "mv   a2,%4\n\t"  // (%4) arg2  -> a2
-        "mv   a3,%5\n\t"  // (%5) arg3  -> a3
-        "mv   a4,%6\n\t"  // (%6) arg4  -> a4
-        "ecall\n\t"
-        "mv   %0,a0\n\t"  // a0 -> (%0) result 
-        :"=r" (result)
-        :"r"(sysno),"r"(arg0),"r"(arg1),"r"(arg2),"r"(arg3),"r"(arg4)
-  );
-    return result;
+    register long a0 asm("a0") = arg0;
+    register long a1 asm("a1") = arg1;
+    register long a2 asm("a2") = arg2;
+    register long a3 asm("a3") = arg3;
+    register long a4 asm("a4") = arg4;
+    register long a7 asm("a7") = sysno;
+
+    asm volatile("ecall"
+                 : "+r"(a0), "+r"(a1), "+r"(a2), "+r"(a3), "+r"(a4), "+r"(a7)
+                 :
+                 : "memory", "a5", "a6");
+
+    return a0;
 }
 
 void sys_yield(void)
@@ -136,7 +138,9 @@ pid_t  sys_exec(char *name, int argc, char **argv)
 void sys_exit(void)
 {
     /* TODO: [p3-task1] call invoke_syscall to implement sys_exit */
-    invoke_syscall(SYSCALL_EXIT,IGNORE,IGNORE,IGNORE,IGNORE,IGNORE);
+    while (1) {
+        invoke_syscall(SYSCALL_EXIT, IGNORE, IGNORE, IGNORE, IGNORE, IGNORE);
+    }
 }
 
 int  sys_kill(pid_t pid)

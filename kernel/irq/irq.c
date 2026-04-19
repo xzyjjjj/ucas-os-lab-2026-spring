@@ -3,9 +3,11 @@
 #include <os/sched.h>
 #include <os/string.h>
 #include <os/kernel.h>
+#include <os/smp.h>
 #include <printk.h>
 #include <assert.h>
 #include <screen.h>
+#include <csr.h>
 
 #define SCAUSE_IRQ_FLAG   (1UL << 63)
 
@@ -20,11 +22,19 @@ void interrupt_helper(regs_context_t *regs, uint64_t stval, uint64_t scause)
     uint64_t scause_exception_code = scause & ~SCAUSE_IRQ_FLAG;
     
     // RISC-V 里 scause 最高位 bit 63 = 1：这是中断；最高位 bit 63 = 0：这是异常
-    if(scause_interrupt){
-        irq_table[scause_exception_code](regs, stval, scause);
-    }else{
-        exc_table[scause_exception_code](regs, stval, scause);
-    } 
+    if (scause_interrupt) {
+        if (scause_exception_code < IRQC_COUNT && irq_table[scause_exception_code]) {
+            irq_table[scause_exception_code](regs, stval, scause);
+        } else {
+            handle_other(regs, stval, scause);
+        }
+    } else {
+        if (scause_exception_code < EXCC_COUNT && exc_table[scause_exception_code]) {
+            exc_table[scause_exception_code](regs, stval, scause);
+        } else {
+            handle_other(regs, stval, scause);
+        }
+    }
 }
 
 void handle_irq_timer(regs_context_t *regs, uint64_t stval, uint64_t scause)
@@ -32,6 +42,17 @@ void handle_irq_timer(regs_context_t *regs, uint64_t stval, uint64_t scause)
     // TODO: [p2-task4] clock interrupt handler.
     // The scheduler is responsible for programming the next timer interrupt.
     do_scheduler();
+}
+
+static void handle_irq_soft(regs_context_t *regs, uint64_t stval, uint64_t scause)
+{
+    (void)regs;
+    (void)stval;
+    (void)scause;
+
+    /* Clear pending supervisor software interrupt (IPI). */
+    uint64_t mask = SIE_SSIE;
+    asm volatile("csrc sip, %0" :: "r"(mask));
 }
 
 void init_exception()
@@ -52,7 +73,7 @@ void init_exception()
     /* TODO: [p2-task4] initialize irq_table */
     /* NOTE: handle_int, handle_other, etc.*/
     irq_table[IRQC_U_SOFT]  = handle_other;
-    irq_table[IRQC_S_SOFT]  = handle_other;
+    irq_table[IRQC_S_SOFT]  = handle_irq_soft;
     irq_table[IRQC_M_SOFT]  = handle_other;
     irq_table[IRQC_U_TIMER] = handle_other;
     irq_table[IRQC_S_TIMER] = handle_irq_timer;

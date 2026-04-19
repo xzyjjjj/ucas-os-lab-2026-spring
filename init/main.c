@@ -5,6 +5,7 @@
 #include <os/irq.h>
 #include <os/sched.h>
 #include <os/lock.h>
+#include <os/smp.h>
 #include <os/kernel.h>
 #include <os/task.h>
 #include <os/string.h>
@@ -266,6 +267,12 @@ static void init_syscall(void)
 
 int main(void)
 {
+    int cpu_id = get_current_cpu_id();
+
+    if (cpu_id == 0) {
+    smp_init();
+    lock_kernel();
+
     // Init jump table provided by kernel and bios(ΦωΦ)
     init_jmptab();
 
@@ -317,8 +324,23 @@ int main(void)
 
     // TODO: [p2-task4] Setup timer interrupt and enable all interrupt globally
     // NOTE: The function of sstatus.sie is different from sie's
+    unlock_kernel();
+    wakeup_other_hart();
+    }
+    else {
+        lock_kernel();   // 内层有一个 spin lock acquires
+        current_running->status = TASK_RUNNING;
+        setup_exception();
+    }
     
     bios_set_timer(get_ticks()+TIMER_INTERVAL);
+    if(cpu_id == 0)
+        printk("> [INIT] CPU 0 initialization succeeded.\n");
+    else 
+        printk("> [INIT] CPU 1 initialization succeeded.\n");
+    if (cpu_id != 0) {
+        unlock_kernel();  
+    }
 
     // Infinite while loop, where CPU stays in a low-power state (QAQQQQQQQQQQQ)
     while (1)

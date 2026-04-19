@@ -1,4 +1,5 @@
 #include <asm/biosdef.h>
+#include <csr.h>
 
 // os size location (os_size could be sectors [p1-task3] or bytes [p1-task4])
 .equ os_size_loc, 0x502001fc
@@ -51,6 +52,17 @@ secondary:
 	 * 3. enable software interrupt for ipi
 	 */
 
+	li t1, SR_SIE
+	csrc sstatus, t1
+
+    la t0,kernel
+    csrw stvec , t0
+
+	li t1, SIE_SSIE
+	csrs sie, t1
+	li t1, SR_SIE
+	csrs sstatus, t1
+	
 wait_for_wakeup:
 	wfi
 	j wait_for_wakeup
