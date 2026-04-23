@@ -197,4 +197,5 @@ int sys_mbox_recv(int mbox_idx, void *msg, int msg_length)
 {
     /* TODO: [p3-task2] call invoke_syscall to implement sys_mbox_recv */
 }
+
 /************************************************************/
