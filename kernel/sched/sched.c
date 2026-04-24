@@ -150,10 +150,26 @@ static int normalize_exec_argc(int argc, char *argv[])
     return fixed;
 }
 
-static void wake_waiters(pcb_t *target)
+static void unblock_nolock(list_node_t *pcb_node)
+{
+    pcb_t* unblocked_pcb = get_pcb_from_list(pcb_node);
+    list_del(&unblocked_pcb->list);
+    unblocked_pcb->status = TASK_READY;
+    list_add(&unblocked_pcb->list, &ready_queue);
+}
+
+static void block_nolock(list_node_t *pcb_node, list_head *queue)
+{
+    pcb_t* blocked_pcb = get_pcb_from_list(pcb_node);
+    list_del(&blocked_pcb->list);
+    blocked_pcb->status = TASK_BLOCKED;
+    list_add(&blocked_pcb->list, queue);
+}
+
+static void wake_waiters_nolock(pcb_t *target)
 {
     while (target->wait_list.prev != &target->wait_list) {
-        do_unblock(target->wait_list.prev);
+        unblock_nolock(target->wait_list.prev);
     }
 }
 
@@ -395,23 +411,22 @@ long do_taskset(pid_t pid, uint64_t mask)
 void do_block(list_node_t *pcb_node, list_head *queue)
 {
     // TODO: [p2-task2] block the pcb task into the block queue
-    pcb_t* blocked_pcb = get_pcb_from_list(pcb_node);
-    spin_lock_acquire(&sched_lock);
-    list_del(&blocked_pcb->list);
-    blocked_pcb->status = TASK_BLOCKED;
-    list_add(&blocked_pcb->list, queue);
-    spin_lock_release(&sched_lock);
+    do_block_nosched(pcb_node, queue);
     do_scheduler();
+}
+
+void do_block_nosched(list_node_t *pcb_node, list_head *queue)
+{
+    spin_lock_acquire(&sched_lock);
+    block_nolock(pcb_node, queue);
+    spin_lock_release(&sched_lock);
 }
 
 void do_unblock(list_node_t *pcb_node)
 {
     // TODO: [p2-task2] unblock the `pcb` from the block queue
-    pcb_t* unblocked_pcb = get_pcb_from_list(pcb_node);
     spin_lock_acquire(&sched_lock);
-    list_del(&unblocked_pcb->list);
-    unblocked_pcb->status = TASK_READY;
-    list_add(&unblocked_pcb->list, &ready_queue);
+    unblock_nolock(pcb_node);
     spin_lock_release(&sched_lock);
 }
 
@@ -496,42 +511,52 @@ void do_exit(void)
     pcb_t *cur = current_running;
     spin_lock_acquire(&sched_lock);
     cur->status = TASK_EXITED;
+    wake_waiters_nolock(cur);
     spin_lock_release(&sched_lock);
-    wake_waiters(cur);
     do_scheduler();
 }
 
 int do_kill(pid_t pid)
 {
+    int killed_current = 0;
+    spin_lock_acquire(&sched_lock);
     pcb_t *target = find_pcb_by_pid(pid);
     if (target == NULL) {
+        spin_lock_release(&sched_lock);
         return 0;
     }
 
     if (target == current_running) {
-        do_exit();
-        return 1;
-    }
-
-    if (target->list.prev != NULL && target->list.next != NULL) {
+        killed_current = 1;
+    } else if (target->list.prev != NULL && target->list.next != NULL) {
         list_del(&target->list);
     }
     target->status = TASK_EXITED;
-    wake_waiters(target);
+    wake_waiters_nolock(target);
+    spin_lock_release(&sched_lock);
+
+    if (killed_current) {
+        do_scheduler();
+    }
     return 1;
 }
 
 int do_waitpid(pid_t pid)
 {
+    spin_lock_acquire(&sched_lock);
     pcb_t *target = find_pcb_by_pid(pid);
     if (target == NULL) {
+        spin_lock_release(&sched_lock);
         return 0;
     }
     if (target->status == TASK_EXITED) {
+        spin_lock_release(&sched_lock);
         return pid;
     }
 
-    do_block(&current_running->list, &target->wait_list);
+    block_nolock(&current_running->list, &target->wait_list);
+    spin_lock_release(&sched_lock);
+    do_scheduler();
     return pid;
 }
 

@@ -130,6 +130,7 @@ long do_set_sche_workload(int workload);
 long do_taskset(pid_t pid, uint64_t mask);
 
 void do_block(list_node_t *, list_head *queue);
+void do_block_nosched(list_node_t *, list_head *queue);
 void do_unblock(list_node_t *);
 
 /************************************************************/
