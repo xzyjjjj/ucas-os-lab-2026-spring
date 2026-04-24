@@ -218,6 +218,7 @@ static void init_pcb(void)
         pcb[i].use_workload_sched = strncmp(tasks[i].taskname, "fly", 3) == 0;
         pcb[i].slice_cnt   = 0;
         pcb[i].affinity_mask = CPU_MASK_ALL;
+        pcb[i].running_core = -1;
         
         uint64_t entry_addr = load_task_img(tasks[i].taskname);
         init_pcb_stack(pcb[i].kernel_sp,pcb[i].user_sp,entry_addr,pcb+i);
@@ -227,6 +228,7 @@ static void init_pcb(void)
     /* TODO: [p2-task1] remember to initialize 'current_running' */
     current_running = &pid0_pcb;
     current_running->status = TASK_RUNNING;
+    current_running->running_core = 0;
 }
 
 static void init_syscall(void)
@@ -332,6 +334,7 @@ int main(void)
     else {
         lock_kernel();   // 内层有一个 spin lock acquires
         current_running->status = TASK_RUNNING;
+        current_running->running_core = cpu_id;
         setup_exception();
     }
     

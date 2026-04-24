@@ -97,6 +97,7 @@ typedef struct pcb
     uint64_t slice_cnt;
 
     uint64_t affinity_mask;
+    int running_core;
 
 } pcb_t;
 

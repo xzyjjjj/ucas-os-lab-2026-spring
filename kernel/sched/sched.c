@@ -24,14 +24,16 @@ pcb_t pid0_pcb = {
     .pid = 0,
     .kernel_sp = (ptr_t)pid0_stack,
     .user_sp = (ptr_t)pid0_stack,
-    .affinity_mask = CPU_MASK(0)
+    .affinity_mask = CPU_MASK(0),
+    .running_core = 0
 };
 
 pcb_t slave_pid0_pcb = {
     .pid = 0,
     .kernel_sp = (ptr_t)slave_pid0_stack,
     .user_sp = (ptr_t)slave_pid0_stack,
-    .affinity_mask = CPU_MASK(1)
+    .affinity_mask = CPU_MASK(1),
+    .running_core = 1
 };
 
 LIST_HEAD(ready_queue);
@@ -155,6 +157,7 @@ static void unblock_nolock(list_node_t *pcb_node)
     pcb_t* unblocked_pcb = get_pcb_from_list(pcb_node);
     list_del(&unblocked_pcb->list);
     unblocked_pcb->status = TASK_READY;
+    unblocked_pcb->running_core = -1;
     list_add(&unblocked_pcb->list, &ready_queue);
 }
 
@@ -163,6 +166,7 @@ static void block_nolock(list_node_t *pcb_node, list_head *queue)
     pcb_t* blocked_pcb = get_pcb_from_list(pcb_node);
     list_del(&blocked_pcb->list);
     blocked_pcb->status = TASK_BLOCKED;
+    blocked_pcb->running_core = -1;
     list_add(&blocked_pcb->list, queue);
 }
 
@@ -185,8 +189,24 @@ static void check_sleeping_nolock(void)
         if (task->wakeup_time <= cur_time) {
             list_del(&task->list);
             task->status = TASK_READY;
+            task->running_core = -1;
             list_add(&task->list, &ready_queue);
         }
+    }
+}
+
+static const char *task_status_name(task_status_t status)
+{
+    switch (status) {
+    case TASK_RUNNING:
+        return "RUNNING";
+    case TASK_READY:
+        return "READY";
+    case TASK_EXITED:
+        return "EXITED";
+    case TASK_BLOCKED:
+    default:
+        return "BLOCKED";
     }
 }
 
@@ -293,16 +313,19 @@ void do_scheduler(void)
     if (next_pcb != NULL) {
         next_pcb->slice_cnt += 1;
         if (next_pcb == cur_pcb) {
+            cur_pcb->running_core = cpu_id;
             bios_set_timer(get_ticks() + calc_time_slice(cur_pcb->workload, 0, 0));
             spin_lock_release(&sched_lock);
             return;
         }
 
         next_pcb->status = TASK_RUNNING;
+        next_pcb->running_core = cpu_id;
         list_del(&next_pcb->list);
 
         if(cur_pcb->pid != 0 && cur_pcb->status == TASK_RUNNING) {
             cur_pcb->status = TASK_READY;
+            cur_pcb->running_core = -1;
             list_add(&cur_pcb->list, &ready_queue);
         }
 
@@ -319,6 +342,7 @@ void do_scheduler(void)
     if(next_pcb == NULL){
        if (cur_pcb->pid != 0 && cur_pcb->status == TASK_RUNNING
            && task_can_run_on_cpu(cur_pcb, cpu_id)) {
+           cur_pcb->running_core = cpu_id;
            bios_set_timer(get_ticks() + BASE_SLICE);
            spin_lock_release(&sched_lock);
            return ;
@@ -326,6 +350,8 @@ void do_scheduler(void)
        if (cur_pcb->pid != 0) {
            pcb_t *idle_pcb = cpu_id == 0 ? &pid0_pcb : &slave_pid0_pcb;
            idle_pcb->status = TASK_RUNNING;
+           idle_pcb->running_core = cpu_id;
+           cur_pcb->running_core = -1;
            current_running = idle_pcb;
            bios_set_timer(get_ticks() + BASE_SLICE);
            spin_lock_release(&sched_lock);
@@ -338,10 +364,12 @@ void do_scheduler(void)
     }
 
     next_pcb->status = TASK_RUNNING;
+    next_pcb->running_core = cpu_id;
     list_del(&next_pcb->list);
 
     if(cur_pcb->pid != 0 && cur_pcb->status == TASK_RUNNING) {
         cur_pcb->status = TASK_READY;
+        cur_pcb->running_core = -1;
         list_add(&cur_pcb->list, &ready_queue);
     }
 
@@ -483,7 +511,8 @@ pid_t do_exec(char *name, int argc, char *argv[])
     new_pcb->stage_id = 0;
     new_pcb->use_workload_sched = 0;
     new_pcb->slice_cnt = 0;
-    new_pcb->affinity_mask = CPU_MASK_ALL;
+    new_pcb->affinity_mask = current_running->affinity_mask;
+    new_pcb->running_core = -1;
     new_pcb->wait_list.prev = &new_pcb->wait_list;
     new_pcb->wait_list.next = &new_pcb->wait_list;
 
@@ -511,6 +540,7 @@ void do_exit(void)
     pcb_t *cur = current_running;
     spin_lock_acquire(&sched_lock);
     cur->status = TASK_EXITED;
+    cur->running_core = -1;
     wake_waiters_nolock(cur);
     spin_lock_release(&sched_lock);
     do_scheduler();
@@ -532,6 +562,7 @@ int do_kill(pid_t pid)
         list_del(&target->list);
     }
     target->status = TASK_EXITED;
+    target->running_core = -1;
     wake_waiters_nolock(target);
     spin_lock_release(&sched_lock);
 
@@ -562,20 +593,18 @@ int do_waitpid(pid_t pid)
 
 void do_process_show()
 {
-    printk("[PROCESS TABLE]\n");
-    printk(" PID  STATUS\n");
+    spin_lock_acquire(&sched_lock);
+    printk("[Process Table]:\n");
     for (int i = 0; i < NUM_MAX_TASK; i++) {
         if (pcb[i].pid == 0) {
             continue;
         }
-        const char *st = "BLOCKED";
-        if (pcb[i].status == TASK_RUNNING) {
-            st = "RUNNING";
-        } else if (pcb[i].status == TASK_READY) {
-            st = "READY";
-        } else if (pcb[i].status == TASK_EXITED) {
-            st = "EXITED";
+        printk("[%d] PID : %d  STATUS : %s  mask: 0x%lx",
+               i, pcb[i].pid, task_status_name(pcb[i].status), pcb[i].affinity_mask);
+        if (pcb[i].status == TASK_RUNNING && pcb[i].running_core >= 0) {
+            printk(" Running on core %d", pcb[i].running_core);
         }
-        printk(" %d    %s\n", pcb[i].pid, st);
+        printk("\n");
     }
+    spin_lock_release(&sched_lock);
 }
