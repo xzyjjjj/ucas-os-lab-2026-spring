@@ -206,8 +206,8 @@ static void init_pcb(void)
             continue;
         }
 
-        pcb[i].kernel_sp   = allocKernelPage(1) + PAGE_SIZE;
-        pcb[i].user_sp     = allocUserPage(1)   + PAGE_SIZE;
+        pcb[i].kernel_sp   = allocPage(1) + PAGE_SIZE;
+        pcb[i].user_sp     = allocPage(1) + PAGE_SIZE;
         pcb[i].pid         = process_id++;
         pcb[i].status      = TASK_READY;
         pcb[i].cursor_x    = 0;

@@ -498,8 +498,8 @@ pid_t do_exec(char *name, int argc, char *argv[])
         return 0;
     }
 
-    new_pcb->kernel_stack_base = allocKernelPage(1);
-    new_pcb->user_stack_base = allocUserPage(1);
+    new_pcb->kernel_stack_base = allocPage(1);
+    new_pcb->user_stack_base = allocPage(1);
     new_pcb->kernel_sp = new_pcb->kernel_stack_base + PAGE_SIZE;
     new_pcb->user_sp = new_pcb->user_stack_base + PAGE_SIZE;
     new_pcb->pid = process_id++;

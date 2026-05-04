@@ -3,6 +3,8 @@
 
 #include <type.h>
 
+void bzero(void *dest, uint32_t len);
+
 #define SATP_MODE_SV39 8
 #define SATP_MODE_SV48 9
 
@@ -70,48 +72,66 @@ static inline void set_satp(
 #define PPN_BITS 9lu
 #define NUM_PTE_ENTRY (1 << PPN_BITS)
 
+#define KVA_OFFSET 0xffffffc000000000
+
 typedef uint64_t PTE;
 
 /* Translation between physical addr and kernel virtual addr */
 static inline uintptr_t kva2pa(uintptr_t kva)
 {
     /* TODO: [P4-task1] */
+    uintptr_t pa = kva - KVA_OFFSET;
+    return pa;
 }
 
 static inline uintptr_t pa2kva(uintptr_t pa)
 {
     /* TODO: [P4-task1] */
+    uintptr_t kva = pa + KVA_OFFSET;
+    return kva;
 }
 
 /* get physical page addr from PTE 'entry' */
 static inline uint64_t get_pa(PTE entry)
 {
     /* TODO: [P4-task1] */
+    uint64_t pa = ((entry >> 10) & ((1ULL <<44 ) -1)) << 12; 
+    return pa;
 }
 
 /* Get/Set page frame number of the `entry` */
 static inline long get_pfn(PTE entry)
 {
     /* TODO: [P4-task1] */
+    uint64_t pfn = ((entry >> 10) & ((1ULL <<44 ) -1)) << 12; 
+    return pfn;
 }
 static inline void set_pfn(PTE *entry, uint64_t pfn)
 {
     /* TODO: [P4-task1] */
+    // clear
+    *entry &= ~(((1ULL << 44) - 1) << _PAGE_PFN_SHIFT);
+    // set
+    *entry |= (pfn & ((1ULL << 44) - 1)) << _PAGE_PFN_SHIFT;
 }
 
 /* Get/Set attribute(s) of the `entry` */
 static inline long get_attribute(PTE entry, uint64_t mask)
 {
     /* TODO: [P4-task1] */
+    return entry & mask;
 }
 static inline void set_attribute(PTE *entry, uint64_t bits)
 {
     /* TODO: [P4-task1] */
+    *entry &= ~((1ULL << 10) -1);
+    *entry |= bits &((1ULL << 10) -1);    
 }
 
 static inline void clear_pgdir(uintptr_t pgdir_addr)
 {
     /* TODO: [P4-task1] */
+    bzero((void*)pgdir_addr, NORMAL_PAGE_SIZE);
 }
 
 #endif  // PGTABLE_H

@@ -69,7 +69,7 @@ DIR_TEST        = ./test
 DIR_TEST_PROJ   = $(DIR_TEST)/test_project$(PROJECT_IDX)
 
 BOOTLOADER_ENTRYPOINT   = 0x50200000
-KERNEL_ENTRYPOINT       = 0xffffffc050202000
+KERNEL_ENTRYPOINT       = 0xffffffc050201000
 USER_ENTRYPOINT         = 0x200000
 
 # -----------------------------------------------------------------------
