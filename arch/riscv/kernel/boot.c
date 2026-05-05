@@ -62,6 +62,8 @@ static void ARRTIBUTE_BOOTKERNEL setup_vm()
          pa += 0x200000lu) {
         map_page(pa, pa, early_pgdir);
     }
+    // temporary boot stack mapping: 0x52001000 - 0x52002000
+    map_page(0x52000000lu, 0x52000000lu, early_pgdir);
     enable_vm();
 }
 

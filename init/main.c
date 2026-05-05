@@ -314,6 +314,17 @@ int main(void)
     bios_putstr("Hello OS!\n\r");
     bios_putstr(buf);
 
+    current_running = &pid0_pcb;
+    current_running->status = TASK_RUNNING;
+    current_running->running_core = cpu_id;
+
+    init_screen();
+    printk("> [INIT] CPU #%u has entered kernel with VM!\n",
+        (unsigned int)get_current_cpu_id());
+    unlock_kernel();
+    wakeup_other_hart();
+    kernel_brake();
+
     // Init Process Control Blocks |•'-'•) ✧
     init_pcb();
     printk("> [INIT] PCB initialization succeeded.\n");
@@ -358,6 +369,10 @@ int main(void)
         current_running->status = TASK_RUNNING;
         current_running->running_core = cpu_id;
         setup_exception();
+        printk("> [INIT] CPU #%u has entered kernel with VM!\n",
+            (unsigned int)get_current_cpu_id());
+        unlock_kernel();
+        kernel_brake();
     }
     
     bios_set_timer(get_ticks()+TIMER_INTERVAL);
