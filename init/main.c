@@ -381,6 +381,7 @@ int main(void)
     }
     
     bios_set_timer(get_ticks()+TIMER_INTERVAL);
+    enable_preempt();
     if(cpu_id == 0)
         printk("> [INIT] CPU 0 initialization succeeded.\n");
     else 

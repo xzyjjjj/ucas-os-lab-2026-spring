@@ -8,6 +8,10 @@
 #include <assert.h>
 #include <screen.h>
 #include <csr.h>
+#include <os/mm.h>
+#include <os/sched.h>
+#include <os/task.h>
+#include <pgtable.h>
 
 #define SCAUSE_IRQ_FLAG   (1UL << 63)
 
@@ -66,9 +70,9 @@ void init_exception()
     exc_table[EXCC_LOAD_ACCESS     ] = handle_other;
     exc_table[EXCC_STORE_ACCESS    ] = handle_other;
     exc_table[EXCC_SYSCALL         ] = handle_syscall;
-    exc_table[EXCC_INST_PAGE_FAULT ] = handle_other;
-    exc_table[EXCC_LOAD_PAGE_FAULT ] = handle_other;
-    exc_table[EXCC_STORE_PAGE_FAULT] = handle_other;
+    exc_table[EXCC_INST_PAGE_FAULT ] = handle_page_fault;
+    exc_table[EXCC_LOAD_PAGE_FAULT ] = handle_page_fault;
+    exc_table[EXCC_STORE_PAGE_FAULT] = handle_page_fault;
 
     /* TODO: [p2-task4] initialize irq_table */
     /* NOTE: handle_int, handle_other, etc.*/
@@ -108,4 +112,12 @@ void handle_other(regs_context_t *regs, uint64_t stval, uint64_t scause)
     printk("sepc: 0x%lx\n\r", regs->sepc);
     printk("tval: 0x%lx cause: 0x%lx\n", stval, scause);
     assert(0);
+}
+
+void handle_page_fault(regs_context_t *regs, uint64_t stval, uint64_t scause) 
+{
+    /* guide book p22: 。触发缺页异常的地址会存储在 stval 寄存器中。*/
+    uint64_t fault_va = stval;
+    alloc_page_helper(fault_va, current_running->pgdir);
+    local_flush_tlb_page(fault_va);
 }
