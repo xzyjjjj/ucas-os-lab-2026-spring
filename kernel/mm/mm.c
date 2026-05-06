@@ -6,10 +6,11 @@
 #include <os/string.h>
 #include <assert.h>
 
-#define KERN_PAGE_MAX_NUM MEM_SIZE
+// #define KERN_PAGE_MAX_NUM MEM_SIZE
+#define KERN_PAGE_MAX_NUM 4
 #define MAX_ALLOC_INFO_NUM 1024
 #define MAX_FREE_PAGE_NUM 1024
-#define SWAP_START_SEC 0x100000
+#define SWAP_START_SEC 0x10000
 
 // NOTE: A/C-core
 static ptr_t kernMemCurr = FREEMEM_KERNEL;
@@ -333,6 +334,7 @@ static ptr_t uva_allocPage(int numPage, uintptr_t uva, uintptr_t pgdir)
                      PAGE_SIZE / SECTOR_SIZE,
                      page_info->on_disk_sec);
         page_info->on_disk_sec = 0;
+        printk("[SWAP] swap happened. uva: %d \n", uva);
         return pa2kva(page_info->pa);
     } 
 
