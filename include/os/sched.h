@@ -73,6 +73,7 @@ typedef struct pcb
     reg_t user_sp;
     ptr_t kernel_stack_base;
     ptr_t user_stack_base;
+    ptr_t pgdir;
 
     /* previous, next pointer */
     list_node_t list;

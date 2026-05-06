@@ -23,6 +23,7 @@ typedef struct {
 	uint64_t taskid;  
 	uint64_t offset_bytes;
 	uint64_t size_bytes;	
+	uint64_t p_memsz;
 } task_info_t;
 
 #define TASK_MAXNUM 16
@@ -116,6 +117,7 @@ static void create_image(int nfiles, char *files[])
             taskinfo[task_idx].taskname[len] = '\0';
             taskinfo[task_idx].taskid = task_idx;
             taskinfo[task_idx].offset_bytes = phyaddr;
+            taskinfo[task_idx].p_memsz = 0;
         }
 
         /* for each program header */
@@ -125,6 +127,10 @@ static void create_image(int nfiles, char *files[])
             read_phdr(&phdr, fp, ph, ehdr);
 
             if (phdr.p_type != PT_LOAD) continue;
+
+            if (task_idx >= 0 && phdr.p_memsz > taskinfo[task_idx].p_memsz) {
+                taskinfo[task_idx].p_memsz = phdr.p_memsz;
+            }
 
             /* write segment to the image */
             write_segment(phdr, fp, img, &phyaddr); //这里造成 phyaddr 的增长

@@ -19,11 +19,12 @@
 
 pcb_t pcb[NUM_MAX_TASK];
 const ptr_t pid0_stack = INIT_KERNEL_STACK + PAGE_SIZE;
-const ptr_t slave_pid0_stack = 0x50800000;
+const ptr_t slave_pid0_stack = INIT_SLAVE_KERNEL_STACK + PAGE_SIZE;
 pcb_t pid0_pcb = {
     .pid = 0,
     .kernel_sp = (ptr_t)pid0_stack,
     .user_sp = (ptr_t)pid0_stack,
+    .pgdir = (ptr_t)(PGDIR_PA + KVA_OFFSET),
     .affinity_mask = CPU_MASK(0),
     .running_core = 0
 };
@@ -32,6 +33,7 @@ pcb_t slave_pid0_pcb = {
     .pid = 0,
     .kernel_sp = (ptr_t)slave_pid0_stack,
     .user_sp = (ptr_t)slave_pid0_stack,
+    .pgdir = (ptr_t)(PGDIR_PA + KVA_OFFSET),
     .affinity_mask = CPU_MASK(1),
     .running_core = 1
 };
@@ -45,6 +47,15 @@ static spin_lock_t sched_lock;
 
 extern void ret_from_exception();
 
+static void switch_pgdir(pcb_t *next)
+{
+    if (next != NULL && next->pgdir != 0) {
+        set_satp(SATP_MODE_SV39, 0,
+                 kva2pa(next->pgdir) >> NORMAL_PAGE_SHIFT);
+        local_flush_tlb_all();
+    }
+}
+
 static void init_pcb_stack(
     ptr_t kernel_stack, ptr_t user_stack, ptr_t entry_point,
     pcb_t *pcb, int argc, char *argv[])
@@ -56,7 +67,7 @@ static void init_pcb_stack(
         pt_regs->regs[i] = 0;
     }
 
-    pt_regs->sstatus = SR_SPIE;
+    pt_regs->sstatus = SR_SPIE | SR_SUM;
     pt_regs->sepc    = (reg_t)entry_point;
     pt_regs->regs[1] = (reg_t)entry_point;
     pt_regs->regs[2] = user_stack;
@@ -87,6 +98,29 @@ static pcb_t *find_pcb_by_pid(pid_t pid)
     return NULL;
 }
 
+static void release_user_vm(pcb_t *task)
+{
+    if (task == NULL || task->pid == 0) {
+        return;
+    }
+
+    if (task->pgdir != 0) {
+        free_process_pgdir(task->pgdir);
+        task->pgdir = 0;
+    }
+}
+
+static void release_kernel_stack(pcb_t *task)
+{
+    if (task == NULL || task->pid == 0 || task->kernel_stack_base == 0) {
+        return;
+    }
+
+    freePage(task->kernel_stack_base);
+    task->kernel_stack_base = 0;
+    task->kernel_sp = 0;
+}
+
 static char **copy_exec_argv_to_user_stack(pcb_t *new_pcb, int *argc_io, char *argv[])
 {
     if (argc_io == NULL || *argc_io <= 0 || argv == NULL) {
@@ -100,6 +134,7 @@ static char **copy_exec_argv_to_user_stack(pcb_t *new_pcb, int *argc_io, char *a
 
     ptr_t stack_floor = new_pcb->user_stack_base;
     ptr_t stack_top = new_pcb->user_sp;
+    ptr_t stack_kva = alloc_page_helper(stack_floor, new_pcb->pgdir);
     ptr_t cursor = stack_floor;
     ptr_t arg_addr[EXEC_ARG_MAX];
 
@@ -109,6 +144,7 @@ static char **copy_exec_argv_to_user_stack(pcb_t *new_pcb, int *argc_io, char *a
     }
 
     char **child_argv = (char **)cursor;
+    char **child_argv_kva = (char **)(stack_kva + (cursor - stack_floor));
     cursor += table_bytes;
 
     for (int i = argc - 1; i >= 0; i--) {
@@ -122,15 +158,16 @@ static char **copy_exec_argv_to_user_stack(pcb_t *new_pcb, int *argc_io, char *a
             return NULL;
         }
 
-        memcpy((uint8_t *)cursor, (const uint8_t *)argv[i], len);
+        memcpy((uint8_t *)(stack_kva + (cursor - stack_floor)),
+               (const uint8_t *)argv[i], len);
         arg_addr[i] = cursor;
         cursor += len;
     }
 
     for (int i = 0; i < argc; i++) {
-        child_argv[i] = (char *)arg_addr[i];
+        child_argv_kva[i] = (char *)arg_addr[i];
     }
-    child_argv[argc] = NULL;
+    child_argv_kva[argc] = NULL;
 
     *argc_io = argc;
     return child_argv;
@@ -330,6 +367,7 @@ void do_scheduler(void)
         }
 
         current_running = next_pcb;
+        switch_pgdir(next_pcb);
         bios_set_timer(get_ticks() + calc_time_slice(next_pcb->workload, 0, 0));
         spin_lock_release(&sched_lock);
         switch_to(cur_pcb, next_pcb);
@@ -353,6 +391,7 @@ void do_scheduler(void)
            idle_pcb->running_core = cpu_id;
            cur_pcb->running_core = -1;
            current_running = idle_pcb;
+           switch_pgdir(idle_pcb);
            bios_set_timer(get_ticks() + BASE_SLICE);
            spin_lock_release(&sched_lock);
            switch_to(cur_pcb, idle_pcb);
@@ -374,6 +413,7 @@ void do_scheduler(void)
     }
 
     current_running = next_pcb;
+    switch_pgdir(next_pcb);
     bios_set_timer(get_ticks() + BASE_SLICE);
     spin_lock_release(&sched_lock);
     switch_to(cur_pcb, next_pcb);
@@ -480,11 +520,6 @@ pid_t do_exec(char *name, int argc, char *argv[])
         return 0;
     }
 
-    uint64_t entry_addr = load_task_img(name);
-    if (entry_addr == 0) {
-        return 0;
-    }
-
     spin_lock_acquire(&sched_lock);
     pcb_t *new_pcb = NULL;
     for (int i = 0; i < NUM_MAX_TASK; i++) {
@@ -497,11 +532,23 @@ pid_t do_exec(char *name, int argc, char *argv[])
         spin_lock_release(&sched_lock);
         return 0;
     }
+    release_kernel_stack(new_pcb);
+
+    new_pcb->pgdir = allocPage(1);
+    share_pgtable(new_pcb->pgdir, pa2kva(PGDIR_PA));
+    uint64_t entry_addr = load_task_img(name, new_pcb->pgdir);
+    if (entry_addr == 0) {
+        freePage(new_pcb->pgdir);
+        new_pcb->pgdir = 0;
+        spin_lock_release(&sched_lock);
+        return 0;
+    }
 
     new_pcb->kernel_stack_base = allocPage(1);
-    new_pcb->user_stack_base = allocPage(1);
+    new_pcb->user_stack_base = USER_STACK_ADDR - PAGE_SIZE;
+    alloc_page_helper(new_pcb->user_stack_base, new_pcb->pgdir);
     new_pcb->kernel_sp = new_pcb->kernel_stack_base + PAGE_SIZE;
-    new_pcb->user_sp = new_pcb->user_stack_base + PAGE_SIZE;
+    new_pcb->user_sp = USER_STACK_ADDR;
     new_pcb->pid = process_id++;
     new_pcb->status = TASK_READY;
     new_pcb->cursor_x = 0;
@@ -521,6 +568,8 @@ pid_t do_exec(char *name, int argc, char *argv[])
     if (exec_argc > 0) {
         exec_argv = copy_exec_argv_to_user_stack(new_pcb, &exec_argc, argv);
         if (exec_argv == NULL) {
+            release_user_vm(new_pcb); // 回收用户侧资源：用户页表、用户程序页、用户栈页
+            release_kernel_stack(new_pcb); // 回收内核侧资源：kernel_stack_base
             new_pcb->status = TASK_EXITED;
             spin_lock_release(&sched_lock);
             return 0;
@@ -542,6 +591,9 @@ void do_exit(void)
     cur->status = TASK_EXITED;
     cur->running_core = -1;
     wake_waiters_nolock(cur);
+    switch_pgdir(get_current_cpu_id() == 0 ? &pid0_pcb : &slave_pid0_pcb);
+    release_user_vm(cur);
+    /* Still running on cur's kernel stack; reclaim it when this PCB is reused. */
     spin_lock_release(&sched_lock);
     do_scheduler();
 }
@@ -564,6 +616,14 @@ int do_kill(pid_t pid)
     target->status = TASK_EXITED;
     target->running_core = -1;
     wake_waiters_nolock(target);
+    if (killed_current) {
+        switch_pgdir(get_current_cpu_id() == 0 ? &pid0_pcb : &slave_pid0_pcb);
+        release_user_vm(target);
+        /* Still running on target's kernel stack; reclaim it when this PCB is reused. */
+    } else {
+        release_user_vm(target);
+        release_kernel_stack(target);
+    }
     spin_lock_release(&sched_lock);
 
     if (killed_current) {

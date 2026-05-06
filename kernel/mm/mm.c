@@ -3,16 +3,20 @@
 #include <os/lock.h>
 #include <os/kernel.h>
 #include <os/task.h>
+#include <os/string.h>
 #include <assert.h>
 
 #define KERN_PAGE_MAX_NUM MEM_SIZE
 #define MAX_ALLOC_INFO_NUM 1024
+#define MAX_FREE_PAGE_NUM 1024
 #define SWAP_START_SEC 0x100000
 
 // NOTE: A/C-core
 static ptr_t kernMemCurr = FREEMEM_KERNEL;
 static spin_lock_t mm_lock = {UNLOCKED};
 static unsigned swap_next_sec = SWAP_START_SEC;
+static ptr_t free_pages[MAX_FREE_PAGE_NUM];
+static int free_page_cnt;
 
 typedef struct alloc_info {
     list_node_t lnode;
@@ -41,6 +45,10 @@ static void init_alloc_info_list(void)
         return;
     }
 
+    free_list.next = free_list.prev = &free_list;
+    in_mem_list.next = in_mem_list.prev = &in_mem_list;
+    swap_out_list.next = swap_out_list.prev = &swap_out_list;
+
     for (int i = 0; i < MAX_ALLOC_INFO_NUM; i++) {
         alloc_infos[i].uva = 0;
         alloc_infos[i].pa = 0;
@@ -55,8 +63,13 @@ ptr_t allocPage(int numPage)
 {
     // align PAGE_SIZE
     spin_lock_acquire(&mm_lock);
-    ptr_t ret = ROUND(kernMemCurr, PAGE_SIZE);
-    kernMemCurr = ret + numPage * PAGE_SIZE;
+    ptr_t ret;
+    if (numPage == 1 && free_page_cnt > 0) {
+        ret = free_pages[--free_page_cnt];
+    } else {
+        ret = ROUND(kernMemCurr, PAGE_SIZE);
+        kernMemCurr = ret + numPage * PAGE_SIZE;
+    }
     spin_lock_release(&mm_lock);
     return ret;
 }
@@ -78,20 +91,48 @@ ptr_t allocLargePage(int numPage)
 void freePage(ptr_t baseAddr)
 {
     // TODO [P4-task1] (design you 'freePage' here if you need):
+    if (baseAddr == 0) {
+        return;
+    }
+
+    ptr_t kva = baseAddr < KVA_OFFSET ? pa2kva(baseAddr) : baseAddr;
+    kva = ROUNDDOWN(kva, PAGE_SIZE); // 向下以 PAGE_SIZE 为单位取整
+
+    spin_lock_acquire(&mm_lock);
+    if (free_page_cnt < MAX_FREE_PAGE_NUM) {
+        free_pages[free_page_cnt++] = kva;
+    }
+    spin_lock_release(&mm_lock);
 }
 
 /* 动态分配出大小为 size 的内存 */
 void *kmalloc(size_t size)
 {
     // TODO [P4-task1] (design you 'kmalloc' here if you need):
-    return NULL;
+    if (size == 0) {
+        return NULL;
+    }
+
+    spin_lock_acquire(&mm_lock);
+    ptr_t ret = ROUND(kernMemCurr, sizeof(uint64_t)); // kernMemCurr：内核桟指针
+    kernMemCurr = ret + size;
+    spin_lock_release(&mm_lock);
+    return (void *)ret;
 }
 
 
 /* this is used for mapping kernel virtual address into user page table */
+/* 给用户进程的新页表，复制一份内核地址空间的映射。 */
 void share_pgtable(uintptr_t dest_pgdir, uintptr_t src_pgdir)
 {
     // TODO [P4-task1] share_pgtable:
+    PTE *dest = (PTE *)(dest_pgdir < KVA_OFFSET ? pa2kva(dest_pgdir) : dest_pgdir);
+    PTE *src = (PTE *)(src_pgdir < KVA_OFFSET ? pa2kva(src_pgdir) : src_pgdir);
+
+    clear_pgdir((uintptr_t)dest);
+    for (int i = 0; i < NUM_PTE_ENTRY; i++) {
+        dest[i] = src[i];
+    }
 }
 
 static void va2vpn(uintptr_t va, uint64_t *vpn2, uint64_t *vpn1, uint64_t *vpn0)
@@ -139,6 +180,86 @@ static void map_user_page(uintptr_t va, uintptr_t pa, uintptr_t pgdir)
     set_leaf_mapping(&pte[vpn0], pa,
         _PAGE_PRESENT | _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC |
         _PAGE_ACCESSED | _PAGE_DIRTY | _PAGE_USER);
+}
+
+static int pte_is_valid(PTE entry)
+{
+    return get_attribute(entry, _PAGE_PRESENT) != 0;
+}
+
+static int pte_is_leaf(PTE entry)
+{
+    return get_attribute(entry, _PAGE_READ | _PAGE_WRITE | _PAGE_EXEC) != 0;
+}
+
+static void free_alloc_info_list(list_head *head, uintptr_t pgdir)
+{
+    for (list_node_t *lnode = head->next, *next;
+         lnode != head;
+         lnode = next) {
+        next = lnode->next;
+        alloc_info_t *page_info = lnode2info(lnode);
+
+        if (page_info->pgdir_id != pgdir) {
+            continue;
+        }
+
+        if (page_info->pa != 0) {
+            freePage(pa2kva(page_info->pa));
+            if (page_cnt > 0) {
+                page_cnt--;
+            }
+        }
+
+        list_del(&page_info->lnode);
+        page_info->uva = 0;
+        page_info->pa = 0;
+        page_info->pgdir_id = 0;
+        page_info->on_disk_sec = 0;
+        list_add(&page_info->lnode, &free_list);
+    }
+}
+
+void free_process_pgdir(uintptr_t pgdir)
+{
+    if (pgdir == 0 || pgdir == pa2kva(PGDIR_PA)) {
+        return;
+    }
+
+    init_alloc_info_list();
+
+    free_alloc_info_list(&in_mem_list, pgdir);
+    free_alloc_info_list(&swap_out_list, pgdir);
+
+    PTE *pgd = (PTE *)pgdir;
+    for (int vpn2 = 0; vpn2 < NUM_PTE_ENTRY / 2; vpn2++) {
+        if (!pte_is_valid(pgd[vpn2]) || pte_is_leaf(pgd[vpn2])) {
+            continue;
+        }
+
+        PTE *pmd = (PTE *)pa2kva(get_pa(pgd[vpn2]));
+        for (int vpn1 = 0; vpn1 < NUM_PTE_ENTRY; vpn1++) {
+            if (!pte_is_valid(pmd[vpn1]) || pte_is_leaf(pmd[vpn1])) {
+                continue;
+            }
+
+            PTE *pte = (PTE *)pa2kva(get_pa(pmd[vpn1]));
+            freePage((ptr_t)pte);
+        }
+
+        freePage((ptr_t)pmd);
+    }
+
+    clear_pgdir(pgdir);
+    freePage(pgdir);
+    local_flush_tlb_all();
+}
+
+void clear_boot_mapping(void)
+{
+    PTE *pgdir = (PTE *)pa2kva(PGDIR_PA);
+    pgdir[1] = 0;
+    local_flush_tlb_all();
 }
 
 static alloc_info_t *find_victim_page(void)
@@ -228,6 +349,7 @@ static ptr_t uva_allocPage(int numPage, uintptr_t uva, uintptr_t pgdir)
     if (page_cnt < KERN_PAGE_MAX_NUM) {
         page_cnt++;
         new_page_info->pa = kva2pa(allocPage(1));
+        bzero((void *)pa2kva(new_page_info->pa), PAGE_SIZE);
         list_add(new_node, &in_mem_list);
         return pa2kva(new_page_info->pa);
     }
@@ -240,6 +362,7 @@ static ptr_t uva_allocPage(int numPage, uintptr_t uva, uintptr_t pgdir)
 
         new_page_info->pa = victim_info->pa;
         victim_info->pa = 0;
+        bzero((void *)pa2kva(new_page_info->pa), PAGE_SIZE);
         list_add(new_node, &in_mem_list);
         return pa2kva(new_page_info->pa);
     }

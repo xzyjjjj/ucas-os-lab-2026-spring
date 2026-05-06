@@ -174,7 +174,7 @@ static void init_pcb_stack(
         pt_regs->regs[i] = 0;
     }
     
-    pt_regs->sstatus = SR_SPIE;            // ppt 里强调 SPIE 置 1 // 0x00000020
+    pt_regs->sstatus = SR_SPIE | SR_SUM;
     pt_regs->sepc    = (reg_t)entry_point; // pc
     pt_regs->regs[1] = (reg_t)entry_point; // ra
     pt_regs->regs[2] = user_stack;         // sp
@@ -200,14 +200,24 @@ static void init_pcb_stack(
 static void init_pcb(void)
 {
     /* TODO: [p2-task1] load needed tasks and init their corresponding PCB */
-    int task_num = *(volatile uint16_t *)APP_INFO_NUM_MEM_LOC;
-    for(int i = 0; i < task_num; i++) {
+    ready_queue.next = ready_queue.prev = &ready_queue;
+    sleep_queue.next = sleep_queue.prev = &sleep_queue;
+
+    for(int i = 0; i < TASK_MAXNUM; i++) {
+        if (tasks[i].taskname[0] == '\0') {
+            continue;
+        }
         if (strcmp(tasks[i].taskname, "shell") != 0) {
             continue;
         }
 
-        pcb[i].kernel_sp   = allocPage(1) + PAGE_SIZE;
-        pcb[i].user_sp     = allocPage(1) + PAGE_SIZE;
+        pcb[i].kernel_stack_base = allocPage(1);
+        pcb[i].kernel_sp   = pcb[i].kernel_stack_base + PAGE_SIZE;
+        pcb[i].pgdir = allocPage(1);
+        share_pgtable(pcb[i].pgdir, pa2kva(PGDIR_PA));
+        pcb[i].user_stack_base = USER_STACK_ADDR - PAGE_SIZE;
+        alloc_page_helper(pcb[i].user_stack_base, pcb[i].pgdir);
+        pcb[i].user_sp = USER_STACK_ADDR;
         pcb[i].pid         = process_id++;
         pcb[i].status      = TASK_READY;
         pcb[i].cursor_x    = 0;
@@ -220,7 +230,7 @@ static void init_pcb(void)
         pcb[i].affinity_mask = CPU_MASK_ALL;
         pcb[i].running_core = -1;
         
-        uint64_t entry_addr = load_task_img(tasks[i].taskname);
+        uint64_t entry_addr = load_task_img(tasks[i].taskname, pcb[i].pgdir);
         init_pcb_stack(pcb[i].kernel_sp,pcb[i].user_sp,entry_addr,pcb+i);
         list_add(&(pcb[i].list), &ready_queue);
     }
@@ -321,9 +331,6 @@ int main(void)
     init_screen();
     printk("> [INIT] CPU #%u has entered kernel with VM!\n",
         (unsigned int)get_current_cpu_id());
-    unlock_kernel();
-    wakeup_other_hart();
-    kernel_brake();
 
     // Init Process Control Blocks |•'-'•) ✧
     init_pcb();
@@ -356,8 +363,6 @@ int main(void)
      */
     printk("> [INIT] CPU #%u has entered kernel with VM!\n",
         (unsigned int)get_current_cpu_id());
-    // TODO: [p4-task1 cont.] remove the brake and continue to start user processes.
-    kernel_brake();
 
     // TODO: [p2-task4] Setup timer interrupt and enable all interrupt globally
     // NOTE: The function of sstatus.sie is different from sie's
@@ -382,6 +387,10 @@ int main(void)
         printk("> [INIT] CPU 1 initialization succeeded.\n");
     if (cpu_id != 0) {
         unlock_kernel();  
+    }
+
+    if (cpu_id == 0) {
+        do_scheduler();
     }
 
     // Infinite while loop, where CPU stays in a low-power state (QAQQQQQQQQQQQ)

@@ -6,8 +6,8 @@
 #include <asm.h>
 #include <csr.h>
 
-#define KERNEL_STACK	     0x50500000
-#define SLAVE_KERNEL_STACK 0x50800000
+#define KERNEL_STACK	     0xffffffc052001000
+#define SLAVE_KERNEL_STACK 0xffffffc052011000
 .section ".entry_function","ax"
 ENTRY(_start)
   /* Mask all interrupts */
@@ -43,7 +43,7 @@ bss_wait:
 
 slave_start:
   la tp, slave_pid0_pcb
-  la sp, SLAVE_KERNEL_STACK
+  li sp, SLAVE_KERNEL_STACK
 
   la a0, 0
   la a1, 0
@@ -54,4 +54,3 @@ slave_start:
 /* 其实如果害怕主核意外返回的话，可以加一个 loop: wfi   j loop 的循环，防止错误返回了 PC 乱飞 */
 
 END(_start)
-

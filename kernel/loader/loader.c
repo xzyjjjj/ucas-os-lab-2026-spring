@@ -1,12 +1,13 @@
 #include <os/task.h>
 #include <os/string.h>
 #include <os/kernel.h>
+#include <os/mm.h>
 #include <type.h>
 
-#define TASK_NUM_MEM_LOC 0x502001fa
 #define TASK_LOAD_TMP_SIZE (TASK_SIZE + SECTOR_SIZE)
+#define USER_ENTRYPOINT 0x10000lu
 
-uint64_t load_task_img(char * taskname)
+uint64_t load_task_img(char * taskname, uintptr_t pgdir)
 {
     /**
      * TODO:
@@ -15,21 +16,24 @@ uint64_t load_task_img(char * taskname)
      */
 
     int taskid = -1;
-    uint16_t task_num = *(volatile uint16_t *)TASK_NUM_MEM_LOC;
-    uint64_t task_entry;
     uint64_t task_off;
     uint64_t task_size;
+    uint64_t task_memsz;
     uint32_t sector_id;
     uint32_t in_sector_off;
     uint32_t read_bytes;
     uint32_t read_sectors;
+
     static uint8_t task_load_buf[TASK_LOAD_TMP_SIZE];
 
-    if (taskname == 0 || task_num == 0 || task_num > TASK_MAXNUM) {
+    if (taskname == 0 || pgdir == 0) {
         return 0;
     }
 
-    for (int i = 0; i < task_num; i++) {
+    for (int i = 0; i < TASK_MAXNUM; i++) {
+        if (tasks[i].taskname[0] == '\0') {
+            continue;
+        }
         if (strcmp(taskname, tasks[i].taskname) == 0) {
             taskid = i;
             break;
@@ -40,9 +44,16 @@ uint64_t load_task_img(char * taskname)
         return 0;
     }
 
-    task_off = tasks[taskid].offset_bytes;
-    task_size = tasks[taskid].size_bytes;
-    if (task_size == 0 || task_size > TASK_SIZE) {
+    task_off   = tasks[taskid].offset_bytes;
+    task_size  = tasks[taskid].size_bytes;
+    task_memsz = tasks[taskid].p_memsz;
+
+    // some checks
+    if (task_memsz < task_size) {
+        task_memsz = task_size;
+    }
+
+    if (task_size == 0 || task_size > TASK_SIZE || task_memsz > TASK_SIZE) {
         return 0;
     }
 
@@ -59,9 +70,36 @@ uint64_t load_task_img(char * taskname)
         return 0;
     }
 
-    task_entry = TASK_MEM_BASE + taskid * TASK_SIZE;
-    // 从 arg1 拷贝 arg2 个字节到 task_entry
-    memcpy((uint8_t *)task_entry, task_load_buf + in_sector_off, (uint32_t)task_size);
+    uintptr_t user_base = USER_ENTRYPOINT;
+    uintptr_t loaded    = 0;
 
-    return task_entry;
+    while (loaded < task_memsz) {
+        uintptr_t user_va  = user_base + loaded;
+        uintptr_t page_off = user_va & (PAGE_SIZE - 1);
+        uintptr_t copy_len = PAGE_SIZE - page_off;
+        
+        if (loaded + copy_len > task_memsz) {
+            copy_len = task_memsz - loaded;
+        }
+
+        uintptr_t page_kva = alloc_page_helper(user_va, pgdir);
+
+        if (loaded < task_size) {
+            uintptr_t real_copy = copy_len;
+            if (loaded + real_copy > task_size) {
+                real_copy = task_size - loaded;
+            }
+            memcpy((uint8_t *)(page_kva + page_off),
+                   task_load_buf + in_sector_off + loaded,
+                   (uint32_t)real_copy);
+        }
+
+        loaded += copy_len;
+    }
+
+    // task_entry = TASK_MEM_BASE + taskid * TASK_SIZE;
+    // 从 arg1 拷贝 arg2 个字节到 task_entry
+    // memcpy((uint8_t *)task_entry, task_load_buf + in_sector_off, (uint32_t)task_size);
+
+    return USER_ENTRYPOINT;
 }

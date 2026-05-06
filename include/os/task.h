@@ -18,6 +18,7 @@ typedef struct {
     uint64_t taskid;
     uint64_t offset_bytes; //offset in image
     uint64_t size_bytes;
+    uint64_t p_memsz;
 } task_info_t;
 
 

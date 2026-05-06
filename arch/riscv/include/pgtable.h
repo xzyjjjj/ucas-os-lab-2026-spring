@@ -66,6 +66,8 @@ static inline void set_satp(
 #define _PAGE_SOFT (1 << 8)     /* Reserved for software */
 
 #define _PAGE_PFN_SHIFT 10lu
+#define _PAGE_PFN_BITS 44lu
+#define _PAGE_PFN_MASK (((1lu << _PAGE_PFN_BITS) - 1) << _PAGE_PFN_SHIFT)
 
 #define VA_MASK ((1lu << 39) - 1)
 
@@ -95,24 +97,20 @@ static inline uintptr_t pa2kva(uintptr_t pa)
 static inline uint64_t get_pa(PTE entry)
 {
     /* TODO: [P4-task1] */
-    uint64_t pa = ((entry >> 10) & ((1ULL <<44 ) -1)) << 12; 
-    return pa;
+    return ((entry & _PAGE_PFN_MASK) >> _PAGE_PFN_SHIFT) << NORMAL_PAGE_SHIFT;
 }
 
 /* Get/Set page frame number of the `entry` */
 static inline long get_pfn(PTE entry)
 {
     /* TODO: [P4-task1] */
-    uint64_t pfn = ((entry >> 10) & ((1ULL <<44 ) -1)) << 12; 
-    return pfn;
+    return (entry & _PAGE_PFN_MASK) >> _PAGE_PFN_SHIFT;
 }
 static inline void set_pfn(PTE *entry, uint64_t pfn)
 {
     /* TODO: [P4-task1] */
-    // clear
-    *entry &= ~(((1ULL << 44) - 1) << _PAGE_PFN_SHIFT);
-    // set
-    *entry |= (pfn & ((1ULL << 44) - 1)) << _PAGE_PFN_SHIFT;
+    *entry = (*entry & ~_PAGE_PFN_MASK) |
+             ((pfn << _PAGE_PFN_SHIFT) & _PAGE_PFN_MASK);
 }
 
 /* Get/Set attribute(s) of the `entry` */

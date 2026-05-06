@@ -191,6 +191,7 @@ ENTRY(switch_to)
   ld s10, SWITCH_TO_S10(t0)
   ld s11, SWITCH_TO_S11(t0)
 
+  mv tp, a1
   jr ra
 ENDPROC(switch_to)
 
