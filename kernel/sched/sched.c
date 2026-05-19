@@ -367,7 +367,7 @@ void do_scheduler(void)
     spin_lock_acquire(&sched_lock);
     check_sleeping_nolock();
     /************************************************************/
-    /* Do not touch this comment. Reserved for future projects. */
+    // TODO: [p5-task3] Check send/recv queue to unblock PCBs
     /************************************************************/
 
     // TODO: [p2-task1] Modify the current_running pointer.
