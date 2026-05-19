@@ -85,6 +85,35 @@ static void init_pcb_stack(
     pt_switchto->regs[1] = (reg_t)pcb->kernel_sp;
 }
 
+static void init_thread_stack(
+    ptr_t kernel_stack, ptr_t user_stack, ptr_t entry_point,
+    pcb_t *pcb, uintptr_t start_routine, uintptr_t arg)
+{
+    regs_context_t *pt_regs =
+        (regs_context_t *)(kernel_stack - sizeof(regs_context_t));
+
+    for (int i = 0; i < 32; i++) {
+        pt_regs->regs[i] = 0;
+    }
+
+    pt_regs->sstatus = SR_SPIE | SR_SUM;
+    pt_regs->sepc = (reg_t)entry_point;
+    pt_regs->regs[2] = user_stack;
+    pt_regs->regs[4] = (reg_t)pcb;
+    pt_regs->regs[10] = (reg_t)start_routine;
+    pt_regs->regs[11] = (reg_t)arg;
+
+    switchto_context_t *pt_switchto =
+        (switchto_context_t *)((ptr_t)pt_regs - sizeof(switchto_context_t));
+    for (int i = 0; i < 14; i++) {
+        pt_switchto->regs[i] = 0;
+    }
+
+    pcb->kernel_sp = (reg_t)pt_switchto;
+    pt_switchto->regs[0] = (reg_t)ret_from_exception;
+    pt_switchto->regs[1] = (reg_t)pcb->kernel_sp;
+}
+
 static pcb_t *find_pcb_by_pid(pid_t pid)
 {
     if (pid <= 0) {
@@ -560,6 +589,7 @@ pid_t do_exec(char *name, int argc, char *argv[])
     new_pcb->slice_cnt = 0;
     new_pcb->affinity_mask = current_running->affinity_mask;
     new_pcb->running_core = -1;
+    new_pcb->is_thread = 0;
     new_pcb->wait_list.prev = &new_pcb->wait_list;
     new_pcb->wait_list.next = &new_pcb->wait_list;
 
@@ -584,6 +614,75 @@ pid_t do_exec(char *name, int argc, char *argv[])
 }
 #endif
 
+int do_pthread_create(uintptr_t entry, uintptr_t start_routine, uintptr_t arg)
+{
+    if (entry == 0 || start_routine == 0) {
+        return -1;
+    }
+
+    spin_lock_acquire(&sched_lock);
+
+    pcb_t *new_pcb = NULL;
+    int pcb_idx = -1;
+    for (int i = 0; i < NUM_MAX_TASK; i++) {
+        if (pcb[i].pid == 0 || pcb[i].status == TASK_EXITED) {
+            new_pcb = &pcb[i];
+            pcb_idx = i;
+            break;
+        }
+    }
+
+    if (new_pcb == NULL) {
+        spin_lock_release(&sched_lock);
+        return -1;
+    }
+
+    release_kernel_stack(new_pcb);
+
+    new_pcb->pid = process_id++;
+    new_pcb->status = TASK_READY;
+    new_pcb->pgdir = current_running->pgdir;
+    new_pcb->kernel_stack_base = allocPage(1);
+    new_pcb->kernel_sp = new_pcb->kernel_stack_base + PAGE_SIZE;
+
+    uintptr_t user_stack_top = USER_STACK_ADDR - (pcb_idx + 1) * PAGE_SIZE;
+    uintptr_t user_stack_base = user_stack_top - PAGE_SIZE;
+    new_pcb->user_stack_base = user_stack_base;
+    new_pcb->user_sp = user_stack_top;
+    alloc_page_helper(user_stack_base, new_pcb->pgdir);
+
+    new_pcb->cursor_x = current_running->cursor_x;
+    new_pcb->cursor_y = current_running->cursor_y;
+    new_pcb->wakeup_time = 0;
+    new_pcb->workload = 0;
+    new_pcb->stage_id = 0;
+    new_pcb->use_workload_sched = 0;
+    new_pcb->slice_cnt = 0;
+    new_pcb->affinity_mask = current_running->affinity_mask;
+    new_pcb->running_core = -1;
+    new_pcb->is_thread = 1;
+    new_pcb->wait_list.prev = &new_pcb->wait_list;
+    new_pcb->wait_list.next = &new_pcb->wait_list;
+
+    init_thread_stack(new_pcb->kernel_sp,
+                      new_pcb->user_sp,
+                      entry,
+                      new_pcb,
+                      start_routine,
+                      arg);
+
+    list_add(&new_pcb->list, &ready_queue);
+
+    int tid = new_pcb->pid;
+    spin_lock_release(&sched_lock);
+    return tid;
+}
+
+int do_pthread_join(pid_t tid)
+{
+    return do_waitpid(tid);
+}
+
 void do_exit(void)
 {
     pcb_t *cur = current_running;
@@ -592,7 +691,9 @@ void do_exit(void)
     cur->running_core = -1;
     wake_waiters_nolock(cur);
     switch_pgdir(get_current_cpu_id() == 0 ? &pid0_pcb : &slave_pid0_pcb);
-    release_user_vm(cur);
+    if (!cur->is_thread) {
+        release_user_vm(cur);
+    }
     /* Still running on cur's kernel stack; reclaim it when this PCB is reused. */
     spin_lock_release(&sched_lock);
     do_scheduler();
@@ -618,10 +719,14 @@ int do_kill(pid_t pid)
     wake_waiters_nolock(target);
     if (killed_current) {
         switch_pgdir(get_current_cpu_id() == 0 ? &pid0_pcb : &slave_pid0_pcb);
-        release_user_vm(target);
+        if (!target->is_thread) {
+            release_user_vm(target);
+        }
         /* Still running on target's kernel stack; reclaim it when this PCB is reused. */
     } else {
-        release_user_vm(target);
+        if (!target->is_thread) {
+            release_user_vm(target);
+        }
         release_kernel_stack(target);
     }
     spin_lock_release(&sched_lock);

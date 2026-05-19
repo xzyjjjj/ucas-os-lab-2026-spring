@@ -99,6 +99,7 @@ typedef struct pcb
 
     uint64_t affinity_mask;
     int running_core;
+    int is_thread;
 
 } pcb_t;
 
@@ -147,6 +148,8 @@ extern int do_kill(pid_t pid);
 extern int do_waitpid(pid_t pid);
 extern void do_process_show();
 extern pid_t do_getpid();
+extern int do_pthread_create(uintptr_t entry, uintptr_t start_routine, uintptr_t arg);
+extern int do_pthread_join(pid_t tid);
 /************************************************************/
 
 #endif

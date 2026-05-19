@@ -6,6 +6,9 @@
 
 typedef void (*kernel_entry_t)(unsigned long);
 
+#define BOOT_VM_READY_ADDR 0x5200f000lu
+#define BOOT_VM_READY_MAGIC 0x564d52454144594lu
+
 /********* setup memory mapping ***********/
 static uintptr_t ARRTIBUTE_BOOTKERNEL alloc_page()
 {
@@ -72,9 +75,18 @@ extern uintptr_t _start[];
 /*********** start here **************/
 int ARRTIBUTE_BOOTKERNEL boot_kernel(unsigned long mhartid)
 {
+    volatile uintptr_t *vm_ready = (volatile uintptr_t *)BOOT_VM_READY_ADDR;
+
     if (mhartid == 0) {
+        *vm_ready = 0;
         setup_vm();
+        *vm_ready = BOOT_VM_READY_MAGIC;
+        __asm__ __volatile__("fence rw, rw" ::: "memory");
     } else {
+        while (*vm_ready != BOOT_VM_READY_MAGIC) {
+            __asm__ __volatile__("nop");
+        }
+        __asm__ __volatile__("fence rw, rw" ::: "memory");
         enable_vm();
     }
 

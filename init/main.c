@@ -276,6 +276,8 @@ static void init_syscall(void)
     syscall[SYSCALL_MBOX_RECV]         = (long (*)())do_mbox_recv;
     syscall[SYSCALL_SET_SCHE_WORKLOAD] = (long (*)())do_set_sche_workload;  
     syscall[SYSCALL_TASKSET]           = (long (*)())do_taskset;
+    syscall[SYSCALL_THREAD_CREATE]     = (long (*)())do_pthread_create;
+    syscall[SYSCALL_THREAD_JOIN]       = (long (*)())do_pthread_join;
 }
 /************************************************************/
 
