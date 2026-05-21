@@ -90,7 +90,7 @@ static inline unsigned long long readq(const volatile void *addr)
 
 static inline void local_flush_dcache()
 {
-	dmb();
+	__asm__ __volatile__("fence" ::: "memory");
 }
 
 #endif // ARCH_IO_H

@@ -136,7 +136,7 @@ void share_pgtable(uintptr_t dest_pgdir, uintptr_t src_pgdir)
     }
 }
 
-static void va2vpn(uintptr_t va, uint64_t *vpn2, uint64_t *vpn1, uint64_t *vpn0)
+void va2vpn(uintptr_t va, uint64_t *vpn2, uint64_t *vpn1, uint64_t *vpn0)
 {
     va &= VA_MASK;
     *vpn2 = va >> (NORMAL_PAGE_SHIFT + PPN_BITS * 2);
@@ -144,7 +144,7 @@ static void va2vpn(uintptr_t va, uint64_t *vpn2, uint64_t *vpn1, uint64_t *vpn0)
     *vpn0 = (va >> (NORMAL_PAGE_SHIFT + PPN_BITS * 0)) & ((1 << PPN_BITS) - 1);
 }
 
-static PTE *ensure_next_pgtable(PTE *entry, uint64_t flags)
+PTE *ensure_next_pgtable(PTE *entry, uint64_t flags)
 {
     if (*entry == 0) {
         uintptr_t kva = allocPage(1);
@@ -157,7 +157,7 @@ static PTE *ensure_next_pgtable(PTE *entry, uint64_t flags)
     return (PTE *)pa2kva(get_pa(*entry));
 }
 
-static void set_leaf_mapping(PTE *entry, uintptr_t pa, uint64_t flags)
+void set_leaf_mapping(PTE *entry, uintptr_t pa, uint64_t flags)
 {
     if (pa == 0) {
         *entry = 0;

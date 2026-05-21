@@ -3,6 +3,7 @@
 # -----------------------------------------------------------------------
 
 PROJECT_IDX	= 5
+ENABLE_E1000 ?= 1
 
 # -----------------------------------------------------------------------
 # Host Linux Variables
@@ -39,7 +40,7 @@ BOOT_INCLUDE    = -I$(DIR_ARCH)/include
 BOOT_CFLAGS     = $(CFLAGS) $(BOOT_INCLUDE) -Wl,--defsym=TEXT_START=$(BOOTLOADER_ENTRYPOINT) -T riscv.lds
 
 KERNEL_INCLUDE  = -I$(DIR_ARCH)/include -Iinclude -Idrivers
-KERNEL_CFLAGS   = $(CFLAGS) $(KERNEL_INCLUDE) -Wl,--defsym=TEXT_START=$(KERNEL_ENTRYPOINT) -T riscv.lds 
+KERNEL_CFLAGS   = $(CFLAGS) $(KERNEL_INCLUDE) -DENABLE_E1000=$(ENABLE_E1000) -Wl,--defsym=TEXT_START=$(KERNEL_ENTRYPOINT) -T riscv.lds 
 
 USER_INCLUDE    = -I$(DIR_TINYLIBC)/include
 USER_CFLAGS     = $(CFLAGS) $(USER_INCLUDE)
@@ -53,7 +54,7 @@ QEMU_OPTS       = -nographic -machine virt -m 256M -kernel $(UBOOT) -bios none \
                      -D $(QEMU_LOG_FILE) -d oslab
 QEMU_DEBUG_OPT  = -s -S
 QEMU_SMP_OPT	= -smp 2
-QEMU_NET_OPT    = -netdev tap,id=mytap,ifname=tap0,script=${DIR_QEMU}/etc/qemu-ifup,downscript=${DIR_QEMU}/etc/qemu-ifdown \
+QEMU_NET_OPT    = -netdev tap,id=mytap,ifname=tap0,script=no,downscript=no \
                     -device e1000,netdev=mytap
 
 # -----------------------------------------------------------------------
@@ -150,7 +151,8 @@ run-smp:
 	$(QEMU) $(QEMU_OPTS) $(QEMU_SMP_OPT)
 
 run-net:
-	-@sudo kill `sudo lsof | grep tun | awk '{print $$2}'`
+	-@sudo ip tuntap add dev tap0 mode tap 2>/dev/null || true
+	sudo ip link set tap0 up
 	sudo $(QEMU) $(QEMU_OPTS) $(QEMU_NET_OPT) $(QEMU_SMP_OPT)
 
 debug:
@@ -160,7 +162,8 @@ debug-smp:
 	$(QEMU) $(QEMU_OPTS) $(QEMU_SMP_OPT) $(QEMU_DEBUG_OPT)
 
 debug-net:
-	-@sudo kill `sudo lsof | grep tun | awk '{print $$2}'`
+	-@sudo ip tuntap add dev tap0 mode tap 2>/dev/null || true
+	sudo ip link set tap0 up
 	sudo $(QEMU) $(QEMU_OPTS) $(QEMU_DEBUG_OPT) $(QEMU_NET_OPT) $(QEMU_SMP_OPT)
 
 viewlog:

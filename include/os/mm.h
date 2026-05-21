@@ -62,6 +62,9 @@ extern void share_pgtable(uintptr_t dest_pgdir, uintptr_t src_pgdir);
 extern uintptr_t alloc_page_helper(uintptr_t va, uintptr_t pgdir);
 extern void free_process_pgdir(uintptr_t pgdir);
 extern void clear_boot_mapping(void);
+void va2vpn(uintptr_t va, uint64_t *vpn2, uint64_t *vpn1, uint64_t *vpn0);
+PTE *ensure_next_pgtable(PTE *entry, uint64_t flags);
+void set_leaf_mapping(PTE *entry, uintptr_t pa, uint64_t flags);
 
 // TODO [P4-task4]: shm_page_get/dt */
 uintptr_t shm_page_get(int key);

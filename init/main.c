@@ -10,6 +10,7 @@
 #include <os/task.h>
 #include <os/string.h>
 #include <os/mm.h>
+#include <os/net.h>
 #include <os/time.h>
 #include <os/ioremap.h>
 #include <sys/syscall.h>
@@ -33,6 +34,13 @@ char buf[VERSION_BUF];
 typedef void (*task_entry_t)(void);
 
 extern void ret_from_exception();
+
+static void kernel_brake(void)
+{
+    while (1) {
+        asm volatile("wfi");
+    }
+}
 
 
 // Task info array
@@ -280,6 +288,8 @@ static void init_syscall(void)
     syscall[SYSCALL_TASKSET]           = (long (*)())do_taskset;
     syscall[SYSCALL_THREAD_CREATE]     = (long (*)())do_pthread_create;
     syscall[SYSCALL_THREAD_JOIN]       = (long (*)())do_pthread_join;
+    syscall[SYSCALL_NET_SEND]          = (long (*)())do_net_send;
+    syscall[SYSCALL_NET_RECV]          = (long (*)())do_net_recv;
 }
 /************************************************************/
 
@@ -325,21 +335,25 @@ int main(void)
     printk("> [INIT] CPU #%u has entered kernel with VM!\n",
         (unsigned int)get_current_cpu_id());
 
-    // Init Process Control Blocks |•'-'•) ✧
-    init_pcb();
-    printk("> [INIT] PCB initialization succeeded.\n");
-
     // Read Flatten Device Tree (｡•ᴗ-)_
     time_base = bios_read_fdt(TIMEBASE);
-    e1000 = (volatile uint8_t *)bios_read_fdt(EHTERNET_ADDR);
+    uintptr_t e1000_addr = bios_read_fdt(ETHERNET_ADDR);
     uint64_t plic_addr = bios_read_fdt(PLIC_ADDR);
     uint32_t nr_irqs = (uint32_t)bios_read_fdt(NR_IRQS);
-    printk("> [INIT] e1000: %lx, plic_addr: %lx, nr_irqs: %lx.\n", e1000, plic_addr, nr_irqs);
+    printk("> [INIT] e1000: %lx, plic_addr: %lx, nr_irqs: %lx.\n", e1000_addr, plic_addr, nr_irqs);
 
     // IOremap
     plic_addr = (uintptr_t)ioremap((uint64_t)plic_addr, 0x4000 * NORMAL_PAGE_SIZE);
-    e1000 = (uint8_t *)ioremap((uint64_t)e1000, 8 * NORMAL_PAGE_SIZE);
+#if ENABLE_E1000
+    if (e1000_addr != 0) {
+        e1000 = (volatile uint8_t *)ioremap(e1000_addr, 8 * NORMAL_PAGE_SIZE);
+    }
+#endif
     printk("> [INIT] IOremap initialization succeeded.\n");
+
+    // Init Process Control Blocks |•'-'•) ✧
+    init_pcb();
+    printk("> [INIT] PCB initialization succeeded.\n");
 
     // Init lock mechanism o(´^｀)o
     init_locks();
@@ -354,8 +368,12 @@ int main(void)
     // printk("> [INIT] PLIC initialized successfully. addr = 0x%lx, nr_irqs=0x%x\n", plic_addr, nr_irqs);
 
     // Init network device
-    e1000_init();
-    printk("> [INIT] E1000 device initialized successfully.\n");
+#if ENABLE_E1000
+    if (e1000_addr != 0) {
+        e1000_init();
+        printk("> [INIT] E1000 device initialized successfully.\n");
+    }
+#endif
 
     // Init system call table (0_0)
     init_syscall();
@@ -381,6 +399,7 @@ int main(void)
     }
     else {
         lock_kernel();   // 内层有一个 spin lock acquires
+        current_running = &slave_pid0_pcb;
         current_running->status = TASK_RUNNING;
         current_running->running_core = cpu_id;
         setup_exception();

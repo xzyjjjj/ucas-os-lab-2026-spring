@@ -19,6 +19,11 @@ static char rx_pkt_buffer[RXDESCS][RX_PKT_SIZE];
 // Fixed Ethernet MAC Address of E1000
 static const uint8_t enetaddr[6] = {0x00, 0x0a, 0x35, 0x00, 0x1e, 0x53};
 
+static inline uint64_t e1000_dma_addr(uintptr_t kva)
+{
+    return kva & VA_MASK;
+}
+
 /**
  * e1000_reset - Reset Tx and Rx Units; mask and clear all interrupts.
  **/
@@ -55,12 +60,41 @@ static void e1000_reset(void)
 static void e1000_configure_tx(void)
 {
     /* TODO: [p5-task1] Initialize tx descriptors */
+    for (int i = 0; i < TXDESCS; i++) {
+        tx_desc_array[i].addr    = e1000_dma_addr((uintptr_t)tx_pkt_buffer[i]);
+        tx_desc_array[i].length  = 0;
+        tx_desc_array[i].cso     = 0;
+        tx_desc_array[i].cmd     = 0;
+        tx_desc_array[i].status  = E1000_TXD_STAT_DD;
+        tx_desc_array[i].css     = 0;
+        tx_desc_array[i].special = 0;
+    }
+    local_flush_dcache();
 
     /* TODO: [p5-task1] Set up the Tx descriptor base address and length */
+    uint64_t tx_base_addr = e1000_dma_addr((uintptr_t)tx_desc_array);
+
+    e1000_write_reg(e1000, E1000_TDBAL, (uint32_t)tx_base_addr);
+    e1000_write_reg(e1000, E1000_TDBAH, (uint32_t)(tx_base_addr >> 32));
+    e1000_write_reg(e1000, E1000_TDLEN, sizeof(tx_desc_array));
 
 	/* TODO: [p5-task1] Set up the HW Tx Head and Tail descriptor pointers */
+    e1000_write_reg(e1000, E1000_TDH, 0);
+    e1000_write_reg(e1000, E1000_TDT, 0);
+
+    e1000_write_reg(e1000, E1000_TIPG,
+        10 |
+        (4 << E1000_TIPG_IPGR1_SHIFT) |
+        (6 << E1000_TIPG_IPGR2_SHIFT));
 
     /* TODO: [p5-task1] Program the Transmit Control Register */
+    e1000_write_reg(e1000,
+        E1000_TCTL,
+        E1000_TCTL_EN |
+        E1000_TCTL_PSP |
+        (0x10 << 4) |   // CT = 0x10
+        (0x40 << 12));   // COLD = 0x40
+
 }
 
 /**
@@ -105,8 +139,27 @@ void e1000_init(void)
 int e1000_transmit(void *txpacket, int length)
 {
     /* TODO: [p5-task1] Transmit one packet from txpacket */
+    if (txpacket == NULL || length <= 0 || length > TX_PKT_SIZE) {
+        return 0;
+    }
 
-    return 0;
+    uint32_t tail = e1000_read_reg(e1000, E1000_TDT);
+    volatile struct e1000_tx_desc *desc = &tx_desc_array[tail];
+
+    while (!(desc->status & E1000_TXD_STAT_DD)) {
+        local_flush_dcache();
+    }
+
+    memcpy((uint8_t *)tx_pkt_buffer[tail], (uint8_t *)txpacket, length);
+
+    desc->length = length;
+    desc->cmd = E1000_TXD_CMD_EOP | E1000_TXD_CMD_IFCS | E1000_TXD_CMD_RS;
+    desc->status = 0;
+    local_flush_dcache();
+
+    e1000_write_reg(e1000, E1000_TDT, (tail + 1) % TXDESCS);
+
+    return length;
 }
 
 /**
