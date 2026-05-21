@@ -103,14 +103,40 @@ static void e1000_configure_tx(void)
 static void e1000_configure_rx(void)
 {
     /* TODO: [p5-task2] Set e1000 MAC Address to RAR[0] */
+    uint32_t ral0 = (enetaddr[0] | (enetaddr[1] << 8) | (enetaddr[2] << 16) | (enetaddr[3] << 24));
+    uint32_t rah0 = (enetaddr[4] | (enetaddr[5] << 8))  | E1000_RAH_AV;
+    e1000_write_reg_array(e1000, E1000_RA, 0, ral0);
+    e1000_write_reg_array(e1000, E1000_RA, 1, rah0);
 
     /* TODO: [p5-task2] Initialize rx descriptors */
+    for (int i = 0; i < RXDESCS; i++) {
+        rx_desc_array[i].addr     = e1000_dma_addr((uintptr_t)rx_pkt_buffer[i]);
+        rx_desc_array[i].length   = 0;
+        rx_desc_array[i].csum     = 0;
+        rx_desc_array[i].status   = 0;
+        rx_desc_array[i].errors   = 0;
+        rx_desc_array[i].special  = 0;
+    }
+    local_flush_dcache();
 
     /* TODO: [p5-task2] Set up the Rx descriptor base address and length */
+    uint64_t rx_base_addr = e1000_dma_addr((uintptr_t)rx_desc_array);
+
+    e1000_write_reg(e1000, E1000_RDBAL, (uint32_t)rx_base_addr);
+    e1000_write_reg(e1000, E1000_RDBAH, (uint32_t)(rx_base_addr >> 32));
+    e1000_write_reg(e1000, E1000_RDLEN, sizeof(rx_desc_array));
 
     /* TODO: [p5-task2] Set up the HW Rx Head and Tail descriptor pointers */
+    e1000_write_reg(e1000, E1000_RDH, 0);
+    e1000_write_reg(e1000, E1000_RDT, RXDESCS - 1);
 
     /* TODO: [p5-task2] Program the Receive Control Register */
+    e1000_write_reg(e1000, E1000_RCTL,
+        E1000_RCTL_EN |
+        E1000_RCTL_BAM |
+        E1000_RCTL_UPE |
+        E1000_RCTL_MPE |
+        E1000_RCTL_SZ_2048);
 
     /* TODO: [p5-task4] Enable RXDMT0 Interrupt */
 }
@@ -170,6 +196,33 @@ int e1000_transmit(void *txpacket, int length)
 int e1000_poll(void *rxbuffer)
 {
     /* TODO: [p5-task2] Receive one packet and put it into rxbuffer */
+    if (rxbuffer == NULL) {
+        return 0;
+    }
 
-    return 0;
+    uint32_t tail = e1000_read_reg(e1000, E1000_RDT);
+    uint32_t next = (tail + 1) % RXDESCS;
+    volatile struct e1000_rx_desc *desc = &rx_desc_array[next];
+
+    while (!(desc->status & E1000_RXD_STAT_DD)) {
+        local_flush_dcache();
+    }
+
+    int length = desc->length;
+    if (length > RX_PKT_SIZE) {
+        length = RX_PKT_SIZE;
+    }
+
+    memcpy((uint8_t *)rxbuffer, (uint8_t *)rx_pkt_buffer[next], length);
+
+    desc->length = 0;
+    desc->csum = 0;
+    desc->status = 0;
+    desc->errors = 0;
+    desc->special = 0;
+    local_flush_dcache();
+
+    e1000_write_reg(e1000, E1000_RDT, next);
+
+    return length;
 }

@@ -7,7 +7,7 @@
 #include <assert.h>
 
 // #define KERN_PAGE_MAX_NUM MEM_SIZE
-#define KERN_PAGE_MAX_NUM 8
+#define KERN_PAGE_MAX_NUM 128
 #define MAX_ALLOC_INFO_NUM 1024
 #define MAX_FREE_PAGE_NUM 1024
 #define SWAP_START_SEC 0x10000

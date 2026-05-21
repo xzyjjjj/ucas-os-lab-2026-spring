@@ -5,7 +5,7 @@
 
 #define TASK_MEM_BASE    0x52000000
 #define TASK_MAXNUM      16
-#define TASK_SIZE        0x10000
+#define TASK_SIZE        0x40000
 
 
 #define SECTOR_SIZE 512
